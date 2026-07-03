@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   addFilesToFrame,
   addWorkFrame,
+  coerceWorkspace,
   createDefaultWorkspace,
   deleteFrame,
   deleteSelectedFile,
@@ -18,6 +19,113 @@ const workFrames = (frames: ShortcutFrame[]) =>
   frames.filter((frame) => frame.kind === "work");
 
 describe("workspace domain state", () => {
+  describe("coerceWorkspace", () => {
+    it("returns the default workspace for invalid input", () => {
+      expect(coerceWorkspace(null)).toEqual(createDefaultWorkspace());
+      expect(coerceWorkspace("invalid")).toEqual(createDefaultWorkspace());
+      expect(coerceWorkspace({})).toEqual(createDefaultWorkspace());
+      expect(coerceWorkspace({ frames: [] })).toEqual(createDefaultWorkspace());
+    });
+
+    it("preserves a saved valid workspace", () => {
+      const saved = {
+        selectedFrameId: "work-1",
+        frames: [
+          {
+            id: "recent",
+            kind: "recent",
+            title: "Recent",
+            width: 0.5,
+            selectedItemId: null,
+            items: [],
+          },
+          {
+            id: "work-1",
+            kind: "work",
+            title: "Work",
+            width: 0.5,
+            selectedItemId: "item-1",
+            items: [
+              {
+                id: "item-1",
+                displayName: "Alpha.exe",
+                path: "C:\\Apps\\Alpha.exe",
+                iconColor: "#64748b",
+                lastExecutedAt: null,
+                executionCount: 0,
+              },
+            ],
+          },
+        ],
+      };
+
+      expect(coerceWorkspace(saved)).toEqual(saved);
+    });
+
+    it("returns the default workspace when no recent frame remains", () => {
+      const saved = {
+        selectedFrameId: "work-1",
+        frames: [
+          {
+            id: "work-1",
+            kind: "work",
+            title: "Work",
+            width: 1,
+            selectedItemId: null,
+            items: [],
+          },
+        ],
+      };
+
+      expect(coerceWorkspace(saved)).toEqual(createDefaultWorkspace());
+    });
+
+    it("filters invalid frames when at least one recent frame remains", () => {
+      const recent = {
+        id: "recent",
+        kind: "recent",
+        title: "Recent",
+        width: 1,
+        selectedItemId: null,
+        items: [],
+      };
+      const saved = {
+        frames: [
+          recent,
+          {
+            id: "broken",
+            kind: "work",
+            title: "Broken",
+            width: "wide",
+            selectedItemId: null,
+            items: [],
+          },
+        ],
+      };
+
+      expect(coerceWorkspace(saved)).toEqual({
+        selectedFrameId: "recent",
+        frames: [recent],
+      });
+    });
+
+    it("falls back to the first valid frame id when selection is missing", () => {
+      const recent = {
+        id: "recent",
+        kind: "recent",
+        title: "Recent",
+        width: 1,
+        selectedItemId: null,
+        items: [],
+      };
+
+      expect(coerceWorkspace({ frames: [recent] })).toEqual({
+        selectedFrameId: "recent",
+        frames: [recent],
+      });
+    });
+  });
+
   it("starts with only the recent frame selected", () => {
     const state = createDefaultWorkspace();
 

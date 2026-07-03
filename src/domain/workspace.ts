@@ -57,6 +57,28 @@ export const createDefaultWorkspace = (): WorkspaceState => ({
   ],
 });
 
+export function coerceWorkspace(value: unknown): WorkspaceState {
+  if (!value || typeof value !== "object") {
+    return createDefaultWorkspace();
+  }
+
+  const maybe = value as Partial<WorkspaceState>;
+  if (!Array.isArray(maybe.frames) || maybe.frames.length === 0) {
+    return createDefaultWorkspace();
+  }
+
+  const frames = maybe.frames.filter(isShortcutFrame);
+  if (!frames.some((frame) => frame.kind === "recent")) {
+    return createDefaultWorkspace();
+  }
+
+  return {
+    selectedFrameId:
+      typeof maybe.selectedFrameId === "string" ? maybe.selectedFrameId : frames[0].id,
+    frames,
+  };
+}
+
 export const addWorkFrame = (state: WorkspaceState, rawTitle: string): WorkspaceState => {
   const title = normalizeWorkTitle(rawTitle);
   const frame: ShortcutFrame = {
@@ -272,6 +294,21 @@ export const recordExecution = (
 };
 
 const normalizeWorkTitle = (rawTitle: string) => rawTitle.trim() || DEFAULT_WORK_TITLE;
+
+const isShortcutFrame = (value: unknown): value is ShortcutFrame => {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+
+  const frame = value as Partial<ShortcutFrame>;
+  return (
+    typeof frame.id === "string" &&
+    (frame.kind === "recent" || frame.kind === "work") &&
+    typeof frame.title === "string" &&
+    typeof frame.width === "number" &&
+    Array.isArray(frame.items)
+  );
+};
 
 const normalizeFrameWidths = (frames: ShortcutFrame[]) => {
   const width = frames.length > 0 ? 1 / frames.length : 1;
