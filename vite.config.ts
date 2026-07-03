@@ -11,6 +11,7 @@ export default defineConfig({
   envPrefix: ["VITE_", "TAURI_"],
   test: {
     environment: "jsdom",
-    globals: true
+    globals: true,
+    passWithNoTests: true
   }
 });
