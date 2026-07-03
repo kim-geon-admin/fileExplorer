@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+} from "react";
 import { FileRow } from "./FileRow";
 import type { ShortcutFrame as ShortcutFrameModel } from "../domain/workspace";
 
@@ -12,12 +18,14 @@ type ShortcutFrameProps = {
   onSelectFile: (frameId: string, itemId: string) => void;
   onOpenFile: (path: string) => void;
   onBeginFrameDrag: (event: PointerEvent<HTMLButtonElement>, frameId: string) => void;
+  onFrameDragKeyDown: (event: KeyboardEvent<HTMLButtonElement>, frameId: string) => void;
   onMoveFileWithinFrame: (frameId: string, activeItemId: string, overItemId: string) => void;
 };
 
 type FileDragState = {
   activeItemId: string;
-  lastOverItemId: string;
+  pointerId: number;
+  captureTarget: HTMLElement;
 };
 
 export function ShortcutFrame({
@@ -30,6 +38,7 @@ export function ShortcutFrame({
   onSelectFile,
   onOpenFile,
   onBeginFrameDrag,
+  onFrameDragKeyDown,
   onMoveFileWithinFrame,
 }: ShortcutFrameProps) {
   const [isEditingTitle, setIsEditingTitle] = useState(false);
@@ -37,8 +46,13 @@ export function ShortcutFrame({
   const titleInputRef = useRef<HTMLInputElement>(null);
   const frameRef = useRef<HTMLElement>(null);
   const fileDrag = useRef<FileDragState | null>(null);
+  const itemOrder = useRef(frame.items.map((item) => item.id));
   const isRecentFrame = frame.kind === "recent";
   const selectedItem = frame.items.find((item) => item.id === frame.selectedItemId);
+
+  useEffect(() => {
+    itemOrder.current = frame.items.map((item) => item.id);
+  }, [frame.items]);
 
   useEffect(() => {
     if (!isEditingTitle) {
@@ -67,17 +81,30 @@ export function ShortcutFrame({
       if (
         !overItemId ||
         !frameRef.current?.contains(target) ||
-        overItemId === currentDrag.activeItemId ||
-        overItemId === currentDrag.lastOverItemId
+        overItemId === currentDrag.activeItemId
       ) {
         return;
       }
 
-      fileDrag.current = { ...currentDrag, lastOverItemId: overItemId };
-      onMoveFileWithinFrame(frame.id, currentDrag.activeItemId, overItemId);
+      const activeIndex = itemOrder.current.indexOf(currentDrag.activeItemId);
+      const overIndex = itemOrder.current.indexOf(overItemId);
+      if (activeIndex === -1 || overIndex === -1) {
+        return;
+      }
+
+      const targetRect = target.getBoundingClientRect();
+      const targetMidpoint = targetRect.top + targetRect.height / 2;
+      const isMovingDown = activeIndex < overIndex && event.clientY > targetMidpoint;
+      const isMovingUp = activeIndex > overIndex && event.clientY < targetMidpoint;
+
+      if (isMovingDown || isMovingUp) {
+        onMoveFileWithinFrame(frame.id, currentDrag.activeItemId, overItemId);
+        itemOrder.current = moveArrayItem(itemOrder.current, activeIndex, overIndex);
+      }
     };
 
     const stopDragging = () => {
+      releasePointerCapture(fileDrag.current);
       fileDrag.current = null;
     };
 
@@ -90,17 +117,37 @@ export function ShortcutFrame({
       window.removeEventListener("pointerup", stopDragging);
       window.removeEventListener("pointercancel", stopDragging);
     };
-  }, [frame.id, isRecentFrame, onMoveFileWithinFrame]);
+  }, [frame.id, frame.items, isRecentFrame, onMoveFileWithinFrame]);
 
   const beginFileDrag = (event: PointerEvent<HTMLElement>, itemId: string) => {
     if (isRecentFrame) return;
 
     event.preventDefault();
     event.stopPropagation();
+    event.currentTarget.setPointerCapture?.(event.pointerId);
     fileDrag.current = {
       activeItemId: itemId,
-      lastOverItemId: itemId,
+      pointerId: event.pointerId,
+      captureTarget: event.currentTarget,
     };
+  };
+
+  const handleFileDragKeyDown = (event: KeyboardEvent<HTMLElement>, itemId: string) => {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") {
+      return;
+    }
+
+    event.preventDefault();
+    event.stopPropagation();
+    const currentIndex = itemOrder.current.indexOf(itemId);
+    const targetIndex = event.key === "ArrowUp" ? currentIndex - 1 : currentIndex + 1;
+    const targetItemId = itemOrder.current[targetIndex];
+    if (currentIndex === -1 || !targetItemId) {
+      return;
+    }
+
+    onMoveFileWithinFrame(frame.id, itemId, targetItemId);
+    itemOrder.current = moveArrayItem(itemOrder.current, currentIndex, targetIndex);
   };
 
   const beginTitleEdit = () => {
@@ -133,9 +180,10 @@ export function ShortcutFrame({
             <button
               className="frame-drag-handle"
               type="button"
-              aria-label="Move frame"
+              aria-label={`Move frame ${frame.title}`}
               title="Move frame"
               onClick={(event) => event.stopPropagation()}
+              onKeyDown={(event) => onFrameDragKeyDown(event, frame.id)}
               onPointerDown={(event) => onBeginFrameDrag(event, frame.id)}
             >
               ::
@@ -206,6 +254,7 @@ export function ShortcutFrame({
                 isSelected={item.id === frame.selectedItemId}
                 canReorder={!isRecentFrame}
                 onBeginDrag={beginFileDrag}
+                onDragKeyDown={handleFileDragKeyDown}
                 onSelect={() => onSelectFile(frame.id, item.id)}
                 onOpen={() => onOpenFile(item.path)}
               />
@@ -220,3 +269,20 @@ export function ShortcutFrame({
     </article>
   );
 }
+
+const releasePointerCapture = (
+  dragState: { pointerId: number; captureTarget: HTMLElement } | null,
+) => {
+  if (!dragState?.captureTarget.hasPointerCapture?.(dragState.pointerId)) {
+    return;
+  }
+
+  dragState.captureTarget.releasePointerCapture(dragState.pointerId);
+};
+
+const moveArrayItem = <T,>(items: T[], fromIndex: number, toIndex: number) => {
+  const result = [...items];
+  const [item] = result.splice(fromIndex, 1);
+  result.splice(toIndex, 0, item);
+  return result;
+};

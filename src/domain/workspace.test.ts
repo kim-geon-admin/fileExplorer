@@ -313,6 +313,29 @@ describe("workspace domain state", () => {
     );
   });
 
+  it("moves work frames through forward and reverse sequences", () => {
+    const first = addWorkFrame(createDefaultWorkspace(), "First");
+    const second = addWorkFrame(first, "Second");
+    const third = addWorkFrame(second, "Third");
+    const [firstWork, secondWork, thirdWork] = workFrames(third.frames);
+
+    const movedForward = moveFrame(third, firstWork.id, thirdWork.id);
+    const movedBackward = moveFrame(movedForward, firstWork.id, secondWork.id);
+
+    expect(movedForward.frames.map((frame) => frame.id)).toEqual([
+      "recent",
+      secondWork.id,
+      thirdWork.id,
+      firstWork.id,
+    ]);
+    expect(movedBackward.frames.map((frame) => frame.id)).toEqual([
+      "recent",
+      firstWork.id,
+      secondWork.id,
+      thirdWork.id,
+    ]);
+  });
+
   it("stores proportional frame widths by frame id", () => {
     const state = addWorkFrame(createDefaultWorkspace(), "Docs");
     const workFrameId = workFrames(state.frames)[0].id;
@@ -484,6 +507,31 @@ describe("workspace domain state", () => {
       gamma.id,
       alpha.id,
       beta.id,
+    ]);
+  });
+
+  it("moves files through forward and reverse sequences within a frame", () => {
+    const withFrame = addWorkFrame(createDefaultWorkspace(), "Tools");
+    const frameId = workFrames(withFrame.frames)[0].id;
+    const withFiles = addFilesToFrame(withFrame, frameId, [
+      "C:\\Apps\\Alpha.exe",
+      "C:\\Apps\\Beta.exe",
+      "C:\\Apps\\Gamma.exe",
+    ]);
+    const [alpha, beta, gamma] = workFrames(withFiles.frames)[0].items;
+
+    const movedForward = moveFileWithinFrame(withFiles, frameId, alpha.id, gamma.id);
+    const movedBackward = moveFileWithinFrame(movedForward, frameId, alpha.id, beta.id);
+
+    expect(workFrames(movedForward.frames)[0].items.map((item) => item.id)).toEqual([
+      beta.id,
+      gamma.id,
+      alpha.id,
+    ]);
+    expect(workFrames(movedBackward.frames)[0].items.map((item) => item.id)).toEqual([
+      alpha.id,
+      beta.id,
+      gamma.id,
     ]);
   });
 
