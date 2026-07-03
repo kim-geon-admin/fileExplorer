@@ -1,0 +1,241 @@
+import { describe, expect, it } from "vitest";
+import {
+  addFilesToFrame,
+  addWorkFrame,
+  createDefaultWorkspace,
+  deleteFrame,
+  deleteSelectedFile,
+  moveFileWithinFrame,
+  moveFrame,
+  recordExecution,
+  renameFrame,
+  selectFile,
+  setFrameWidths,
+  type ShortcutFrame,
+} from "./workspace";
+
+const workFrames = (frames: ShortcutFrame[]) =>
+  frames.filter((frame) => frame.kind === "work");
+
+describe("workspace domain state", () => {
+  it("starts with only the recent frame selected", () => {
+    const state = createDefaultWorkspace();
+
+    expect(state.selectedFrameId).toBe("recent");
+    expect(state.frames).toEqual([
+      {
+        id: "recent",
+        kind: "recent",
+        title: "자주 쓰는 앱",
+        width: 1,
+        selectedItemId: null,
+        items: [],
+      },
+    ]);
+  });
+
+  it("adds a named work frame, selects it, and normalizes widths", () => {
+    const state = addWorkFrame(createDefaultWorkspace(), "  Client Docs  ");
+    const added = workFrames(state.frames)[0];
+
+    expect(added).toMatchObject({
+      kind: "work",
+      title: "Client Docs",
+      items: [],
+      selectedItemId: null,
+      width: 0.5,
+    });
+    expect(state.selectedFrameId).toBe(added.id);
+    expect(state.frames.map((frame) => frame.width)).toEqual([0.5, 0.5]);
+  });
+
+  it("falls back when adding a work frame with a blank title", () => {
+    const state = addWorkFrame(createDefaultWorkspace(), "   ");
+
+    expect(workFrames(state.frames)[0].title).toBe("작업문서");
+  });
+
+  it("renames only work frames and ignores blank names", () => {
+    const state = addWorkFrame(createDefaultWorkspace(), "Original");
+    const workFrameId = workFrames(state.frames)[0].id;
+
+    const renamed = renameFrame(state, workFrameId, "  Updated  ");
+    const blankIgnored = renameFrame(renamed, workFrameId, " ");
+    const recentIgnored = renameFrame(blankIgnored, "recent", "Changed");
+
+    expect(recentIgnored.frames[0].title).toBe("자주 쓰는 앱");
+    expect(recentIgnored.frames.find((frame) => frame.id === workFrameId)?.title).toBe(
+      "Updated",
+    );
+  });
+
+  it("deletes only work frames and normalizes widths", () => {
+    const first = addWorkFrame(createDefaultWorkspace(), "First");
+    const second = addWorkFrame(first, "Second");
+    const [firstWork, secondWork] = workFrames(second.frames);
+
+    const recentIgnored = deleteFrame(second, "recent");
+    const deleted = deleteFrame(recentIgnored, firstWork.id);
+
+    expect(recentIgnored.frames).toHaveLength(3);
+    expect(deleted.frames.map((frame) => frame.id)).toEqual(["recent", secondWork.id]);
+    expect(deleted.frames.map((frame) => frame.width)).toEqual([0.5, 0.5]);
+    expect(deleted.selectedFrameId).toBe(secondWork.id);
+  });
+
+  it("moves work frames while the recent frame remains first", () => {
+    const first = addWorkFrame(createDefaultWorkspace(), "First");
+    const second = addWorkFrame(first, "Second");
+    const third = addWorkFrame(second, "Third");
+    const [firstWork, secondWork, thirdWork] = workFrames(third.frames);
+
+    const moved = moveFrame(third, thirdWork.id, firstWork.id);
+    const recentIgnored = moveFrame(moved, "recent", secondWork.id);
+
+    expect(moved.frames.map((frame) => frame.id)).toEqual([
+      "recent",
+      thirdWork.id,
+      firstWork.id,
+      secondWork.id,
+    ]);
+    expect(recentIgnored.frames.map((frame) => frame.id)).toEqual(
+      moved.frames.map((frame) => frame.id),
+    );
+  });
+
+  it("stores proportional frame widths by frame id", () => {
+    const state = addWorkFrame(createDefaultWorkspace(), "Docs");
+    const workFrameId = workFrames(state.frames)[0].id;
+
+    const resized = setFrameWidths(state, [
+      { frameId: "recent", width: 0.35 },
+      { frameId: workFrameId, width: 0.65 },
+      { frameId: "missing", width: 0.9 },
+    ]);
+
+    expect(resized.frames.map((frame) => frame.width)).toEqual([0.35, 0.65]);
+  });
+
+  it("adds files to a work frame and avoids duplicate paths case-insensitively", () => {
+    const state = addWorkFrame(createDefaultWorkspace(), "Tools");
+    const frameId = workFrames(state.frames)[0].id;
+
+    const updated = addFilesToFrame(state, frameId, [
+      "C:\\Apps\\Alpha.exe",
+      "C:\\Apps\\Beta.exe",
+      "c:\\apps\\alpha.exe",
+    ]);
+    const frame = updated.frames.find((item) => item.id === frameId);
+
+    expect(frame?.items).toEqual([
+      expect.objectContaining({
+        displayName: "Alpha.exe",
+        path: "C:\\Apps\\Alpha.exe",
+        iconColor: expect.any(String),
+        lastExecutedAt: null,
+        executionCount: 0,
+      }),
+      expect.objectContaining({
+        displayName: "Beta.exe",
+        path: "C:\\Apps\\Beta.exe",
+        iconColor: expect.any(String),
+        lastExecutedAt: null,
+        executionCount: 0,
+      }),
+    ]);
+    expect(frame?.items[0].id).toEqual(expect.any(String));
+  });
+
+  it("does not add files to the recent frame", () => {
+    const updated = addFilesToFrame(createDefaultWorkspace(), "recent", [
+      "C:\\Apps\\Alpha.exe",
+    ]);
+
+    expect(updated.frames[0].items).toEqual([]);
+  });
+
+  it("selects one file and clears selection in other frames", () => {
+    const withFrames = addWorkFrame(addWorkFrame(createDefaultWorkspace(), "First"), "Second");
+    const [firstWork, secondWork] = workFrames(withFrames.frames);
+    const withFiles = addFilesToFrame(
+      addFilesToFrame(withFrames, firstWork.id, ["C:\\Apps\\Alpha.exe"]),
+      secondWork.id,
+      ["C:\\Apps\\Beta.exe"],
+    );
+    const alphaId = workFrames(withFiles.frames)[0].items[0].id;
+    const betaId = workFrames(withFiles.frames)[1].items[0].id;
+
+    const alphaSelected = selectFile(withFiles, firstWork.id, alphaId);
+    const betaSelected = selectFile(alphaSelected, secondWork.id, betaId);
+
+    expect(workFrames(betaSelected.frames)[0].selectedItemId).toBeNull();
+    expect(workFrames(betaSelected.frames)[1].selectedItemId).toBe(betaId);
+  });
+
+  it("deletes the selected file only from work frames", () => {
+    const withFrame = addWorkFrame(createDefaultWorkspace(), "Tools");
+    const frameId = workFrames(withFrame.frames)[0].id;
+    const withFiles = addFilesToFrame(withFrame, frameId, [
+      "C:\\Apps\\Alpha.exe",
+      "C:\\Apps\\Beta.exe",
+    ]);
+    const selectedId = workFrames(withFiles.frames)[0].items[0].id;
+
+    const selected = selectFile(withFiles, frameId, selectedId);
+    const deleted = deleteSelectedFile(selected, frameId);
+    const recentIgnored = deleteSelectedFile(recordExecution(selected, "C:\\Apps\\Gamma.exe", "2026-07-03T00:00:00.000Z"), "recent");
+
+    expect(workFrames(deleted.frames)[0].items.map((item) => item.displayName)).toEqual([
+      "Beta.exe",
+    ]);
+    expect(workFrames(deleted.frames)[0].selectedItemId).toBeNull();
+    expect(recentIgnored.frames[0].items).toHaveLength(1);
+  });
+
+  it("moves files within a frame", () => {
+    const withFrame = addWorkFrame(createDefaultWorkspace(), "Tools");
+    const frameId = workFrames(withFrame.frames)[0].id;
+    const withFiles = addFilesToFrame(withFrame, frameId, [
+      "C:\\Apps\\Alpha.exe",
+      "C:\\Apps\\Beta.exe",
+      "C:\\Apps\\Gamma.exe",
+    ]);
+    const [alpha, beta, gamma] = workFrames(withFiles.frames)[0].items;
+
+    const moved = moveFileWithinFrame(withFiles, frameId, gamma.id, alpha.id);
+
+    expect(workFrames(moved.frames)[0].items.map((item) => item.id)).toEqual([
+      gamma.id,
+      alpha.id,
+      beta.id,
+    ]);
+  });
+
+  it("records execution in the recent frame, increments existing count, and caps history", () => {
+    const firstExecution = recordExecution(
+      createDefaultWorkspace(),
+      "C:\\Apps\\Alpha.exe",
+      "2026-07-03T00:00:00.000Z",
+    );
+    const secondExecution = recordExecution(
+      firstExecution,
+      "c:\\apps\\alpha.exe",
+      "2026-07-03T01:00:00.000Z",
+    );
+    const filled = Array.from({ length: 31 }, (_, index) => `C:\\Apps\\App${index}.exe`).reduce(
+      (state, path, index) => recordExecution(state, path, `2026-07-03T02:${String(index).padStart(2, "0")}:00.000Z`),
+      secondExecution,
+    );
+
+    expect(secondExecution.frames[0].items[0]).toEqual(
+      expect.objectContaining({
+        displayName: "Alpha.exe",
+        path: "C:\\Apps\\Alpha.exe",
+        lastExecutedAt: "2026-07-03T01:00:00.000Z",
+        executionCount: 2,
+      }),
+    );
+    expect(filled.frames[0].items).toHaveLength(30);
+    expect(filled.frames[0].items[0].displayName).toBe("App30.exe");
+  });
+});

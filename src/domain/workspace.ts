@@ -1,0 +1,306 @@
+export type FrameKind = "recent" | "work";
+
+export type ShortcutItem = {
+  id: string;
+  displayName: string;
+  path: string;
+  iconColor: string;
+  lastExecutedAt: string | null;
+  executionCount: number;
+};
+
+export type ShortcutFrame = {
+  id: string;
+  kind: FrameKind;
+  title: string;
+  width: number;
+  selectedItemId: string | null;
+  items: ShortcutItem[];
+};
+
+export type WorkspaceState = {
+  selectedFrameId: string;
+  frames: ShortcutFrame[];
+};
+
+export type FrameWidthUpdate = {
+  frameId: string;
+  width: number;
+};
+
+const RECENT_FRAME_ID = "recent";
+const DEFAULT_RECENT_TITLE = "자주 쓰는 앱";
+const DEFAULT_WORK_TITLE = "작업문서";
+const PLACEHOLDER_ICON_COLOR = "#64748b";
+const MAX_RECENT_ITEMS = 30;
+
+let idCounter = 0;
+
+export const createId = (prefix = "id") => {
+  idCounter += 1;
+  return `${prefix}-${idCounter}`;
+};
+
+export const createDefaultWorkspace = (): WorkspaceState => ({
+  selectedFrameId: RECENT_FRAME_ID,
+  frames: [
+    {
+      id: RECENT_FRAME_ID,
+      kind: "recent",
+      title: DEFAULT_RECENT_TITLE,
+      width: 1,
+      selectedItemId: null,
+      items: [],
+    },
+  ],
+});
+
+export const addWorkFrame = (state: WorkspaceState, rawTitle: string): WorkspaceState => {
+  const title = normalizeWorkTitle(rawTitle);
+  const frame: ShortcutFrame = {
+    id: createId("frame"),
+    kind: "work",
+    title,
+    width: 1,
+    selectedItemId: null,
+    items: [],
+  };
+  const frames = normalizeFrameWidths([...state.frames, frame]);
+
+  return {
+    ...state,
+    selectedFrameId: frame.id,
+    frames,
+  };
+};
+
+export const renameFrame = (
+  state: WorkspaceState,
+  frameId: string,
+  rawTitle: string,
+): WorkspaceState => {
+  const title = rawTitle.trim();
+  if (!title) {
+    return state;
+  }
+
+  return {
+    ...state,
+    frames: state.frames.map((frame) =>
+      frame.id === frameId && frame.kind === "work" ? { ...frame, title } : frame,
+    ),
+  };
+};
+
+export const deleteFrame = (state: WorkspaceState, frameId: string): WorkspaceState => {
+  const target = state.frames.find((frame) => frame.id === frameId);
+  if (!target || target.kind !== "work") {
+    return state;
+  }
+
+  const frames = normalizeFrameWidths(state.frames.filter((frame) => frame.id !== frameId));
+
+  return {
+    ...state,
+    selectedFrameId:
+      state.selectedFrameId === frameId ? RECENT_FRAME_ID : state.selectedFrameId,
+    frames,
+  };
+};
+
+export const moveFrame = (
+  state: WorkspaceState,
+  activeFrameId: string,
+  overFrameId: string,
+): WorkspaceState => {
+  const workFrames = state.frames.filter((frame) => frame.kind === "work");
+  const activeIndex = workFrames.findIndex((frame) => frame.id === activeFrameId);
+  const overIndex = workFrames.findIndex((frame) => frame.id === overFrameId);
+
+  if (activeIndex === -1 || overIndex === -1 || activeIndex === overIndex) {
+    return state;
+  }
+
+  const reorderedWorkFrames = moveArrayItem(workFrames, activeIndex, overIndex);
+  const recentFrame = state.frames.find((frame) => frame.id === RECENT_FRAME_ID);
+
+  return {
+    ...state,
+    frames: recentFrame ? [recentFrame, ...reorderedWorkFrames] : reorderedWorkFrames,
+  };
+};
+
+export const setFrameWidths = (
+  state: WorkspaceState,
+  updates: FrameWidthUpdate[],
+): WorkspaceState => {
+  const widthByFrameId = new Map(updates.map((update) => [update.frameId, update.width]));
+
+  return {
+    ...state,
+    frames: state.frames.map((frame) =>
+      widthByFrameId.has(frame.id)
+        ? { ...frame, width: widthByFrameId.get(frame.id) ?? frame.width }
+        : frame,
+    ),
+  };
+};
+
+export const addFilesToFrame = (
+  state: WorkspaceState,
+  frameId: string,
+  paths: string[],
+): WorkspaceState => {
+  return updateFrame(state, frameId, (frame) => {
+    if (frame.kind !== "work") {
+      return frame;
+    }
+
+    const existingPaths = new Set(frame.items.map((item) => normalizePathKey(item.path)));
+    const newItems = paths.reduce<ShortcutItem[]>((items, path) => {
+      const pathKey = normalizePathKey(path);
+      if (existingPaths.has(pathKey)) {
+        return items;
+      }
+
+      existingPaths.add(pathKey);
+      return [...items, createShortcutItem(path)];
+    }, []);
+
+    if (newItems.length === 0) {
+      return frame;
+    }
+
+    return {
+      ...frame,
+      items: [...frame.items, ...newItems],
+    };
+  });
+};
+
+export const selectFile = (
+  state: WorkspaceState,
+  frameId: string,
+  itemId: string,
+): WorkspaceState => {
+  const targetFrame = state.frames.find((frame) => frame.id === frameId);
+  const targetItem = targetFrame?.items.some((item) => item.id === itemId);
+
+  if (!targetItem) {
+    return state;
+  }
+
+  return {
+    ...state,
+    frames: state.frames.map((frame) => ({
+      ...frame,
+      selectedItemId: frame.id === frameId ? itemId : null,
+    })),
+  };
+};
+
+export const deleteSelectedFile = (
+  state: WorkspaceState,
+  frameId: string,
+): WorkspaceState => {
+  return updateFrame(state, frameId, (frame) => {
+    if (frame.kind !== "work" || !frame.selectedItemId) {
+      return frame;
+    }
+
+    return {
+      ...frame,
+      selectedItemId: null,
+      items: frame.items.filter((item) => item.id !== frame.selectedItemId),
+    };
+  });
+};
+
+export const moveFileWithinFrame = (
+  state: WorkspaceState,
+  frameId: string,
+  activeItemId: string,
+  overItemId: string,
+): WorkspaceState => {
+  return updateFrame(state, frameId, (frame) => {
+    const activeIndex = frame.items.findIndex((item) => item.id === activeItemId);
+    const overIndex = frame.items.findIndex((item) => item.id === overItemId);
+
+    if (activeIndex === -1 || overIndex === -1 || activeIndex === overIndex) {
+      return frame;
+    }
+
+    return {
+      ...frame,
+      items: moveArrayItem(frame.items, activeIndex, overIndex),
+    };
+  });
+};
+
+export const recordExecution = (
+  state: WorkspaceState,
+  path: string,
+  executedAt: string,
+): WorkspaceState => {
+  return updateFrame(state, RECENT_FRAME_ID, (frame) => {
+    const pathKey = normalizePathKey(path);
+    const existing = frame.items.find((item) => normalizePathKey(item.path) === pathKey);
+    const remainingItems = frame.items.filter((item) => normalizePathKey(item.path) !== pathKey);
+    const executedItem: ShortcutItem = existing
+      ? {
+          ...existing,
+          lastExecutedAt: executedAt,
+          executionCount: existing.executionCount + 1,
+        }
+      : {
+          ...createShortcutItem(path),
+          lastExecutedAt: executedAt,
+          executionCount: 1,
+        };
+
+    return {
+      ...frame,
+      items: [executedItem, ...remainingItems].slice(0, MAX_RECENT_ITEMS),
+    };
+  });
+};
+
+const normalizeWorkTitle = (rawTitle: string) => rawTitle.trim() || DEFAULT_WORK_TITLE;
+
+const normalizeFrameWidths = (frames: ShortcutFrame[]) => {
+  const width = frames.length > 0 ? 1 / frames.length : 1;
+  return frames.map((frame) => ({ ...frame, width }));
+};
+
+const normalizePathKey = (path: string) => path.toLocaleLowerCase();
+
+const getDisplayName = (path: string) => {
+  const normalizedPath = path.replace(/\\/g, "/");
+  const parts = normalizedPath.split("/").filter(Boolean);
+  return parts[parts.length - 1] ?? path;
+};
+
+const createShortcutItem = (path: string): ShortcutItem => ({
+  id: createId("item"),
+  displayName: getDisplayName(path),
+  path,
+  iconColor: PLACEHOLDER_ICON_COLOR,
+  lastExecutedAt: null,
+  executionCount: 0,
+});
+
+const updateFrame = (
+  state: WorkspaceState,
+  frameId: string,
+  update: (frame: ShortcutFrame) => ShortcutFrame,
+): WorkspaceState => ({
+  ...state,
+  frames: state.frames.map((frame) => (frame.id === frameId ? update(frame) : frame)),
+});
+
+const moveArrayItem = <T>(items: T[], fromIndex: number, toIndex: number) => {
+  const result = [...items];
+  const [item] = result.splice(fromIndex, 1);
+  result.splice(toIndex, 0, item);
+  return result;
+};
