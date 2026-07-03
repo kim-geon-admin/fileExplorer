@@ -2,6 +2,10 @@ import { useEffect } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 
 type DropHandler = (frameId: string, paths: string[]) => void;
+type PhysicalPoint = {
+  x: number;
+  y: number;
+};
 
 export function useNativeFileDrop(onDropPaths: DropHandler) {
   useEffect(() => {
@@ -13,10 +17,10 @@ export function useNativeFileDrop(onDropPaths: DropHandler) {
         const payload = event.payload;
         if (payload.type !== "drop" || payload.paths.length === 0) return;
 
-        const target = document.elementFromPoint(
-          payload.position.x,
-          payload.position.y,
-        );
+        const cssPoint = toCssPoint(payload.position);
+        if (!cssPoint) return;
+
+        const target = document.elementFromPoint(cssPoint.x, cssPoint.y);
         const frameElement = target?.closest<HTMLElement>("[data-frame-id]");
         const frameId = frameElement?.dataset.frameId;
 
@@ -40,4 +44,16 @@ export function useNativeFileDrop(onDropPaths: DropHandler) {
       cleanup?.();
     };
   }, [onDropPaths]);
+}
+
+function toCssPoint(position: PhysicalPoint) {
+  const pixelRatio = window.devicePixelRatio || 1;
+  const x = position.x / pixelRatio;
+  const y = position.y / pixelRatio;
+
+  if (!Number.isFinite(x) || !Number.isFinite(y)) {
+    return null;
+  }
+
+  return { x, y };
 }
