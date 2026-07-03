@@ -125,7 +125,7 @@ describe("workspace domain state", () => {
       });
     });
 
-    it("filters frames with invalid selected item ids", () => {
+    it("falls back to recent when the selected frame is filtered out", () => {
       const recent = {
         id: "recent",
         kind: "recent",
@@ -150,9 +150,53 @@ describe("workspace domain state", () => {
       };
 
       expect(coerceWorkspace(saved)).toEqual({
-        selectedFrameId: "work-1",
+        selectedFrameId: "recent",
         frames: [recent],
       });
+    });
+
+    it("returns the default workspace when the recent frame id is not stable", () => {
+      const saved = {
+        selectedFrameId: "not-recent",
+        frames: [
+          {
+            id: "not-recent",
+            kind: "recent",
+            title: "Recent",
+            width: 1,
+            selectedItemId: null,
+            items: [],
+          },
+        ],
+      };
+
+      expect(coerceWorkspace(saved)).toEqual(createDefaultWorkspace());
+    });
+
+    it("rejects frames with non-positive or non-finite widths", () => {
+      const saved = {
+        selectedFrameId: "recent",
+        frames: [
+          {
+            id: "recent",
+            kind: "recent",
+            title: "Recent",
+            width: 0,
+            selectedItemId: null,
+            items: [],
+          },
+          {
+            id: "work-1",
+            kind: "work",
+            title: "Work",
+            width: Number.POSITIVE_INFINITY,
+            selectedItemId: null,
+            items: [],
+          },
+        ],
+      };
+
+      expect(coerceWorkspace(saved)).toEqual(createDefaultWorkspace());
     });
 
     it("returns the default workspace when the recent frame has malformed items", () => {

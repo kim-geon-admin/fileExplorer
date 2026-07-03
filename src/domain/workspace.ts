@@ -68,13 +68,16 @@ export function coerceWorkspace(value: unknown): WorkspaceState {
   }
 
   const frames = maybe.frames.filter(isShortcutFrame);
-  if (!frames.some((frame) => frame.kind === "recent")) {
+  const recentFrame = frames.find(
+    (frame) => frame.kind === "recent" && frame.id === RECENT_FRAME_ID,
+  );
+  if (!recentFrame) {
     return createDefaultWorkspace();
   }
+  const selectedFrame = frames.find((frame) => frame.id === maybe.selectedFrameId);
 
   return {
-    selectedFrameId:
-      typeof maybe.selectedFrameId === "string" ? maybe.selectedFrameId : frames[0].id,
+    selectedFrameId: selectedFrame?.id ?? recentFrame.id,
     frames,
   };
 }
@@ -306,6 +309,8 @@ const isShortcutFrame = (value: unknown): value is ShortcutFrame => {
     (frame.kind === "recent" || frame.kind === "work") &&
     typeof frame.title === "string" &&
     typeof frame.width === "number" &&
+    Number.isFinite(frame.width) &&
+    frame.width > 0 &&
     (frame.selectedItemId === null || typeof frame.selectedItemId === "string") &&
     Array.isArray(frame.items) &&
     frame.items.every(isShortcutItem)
