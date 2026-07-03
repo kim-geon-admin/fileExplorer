@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FrameStrip } from "./components/FrameStrip";
 import { Toolbar } from "./components/Toolbar";
 import {
@@ -27,6 +27,7 @@ export default function App() {
   const [workspace, setWorkspace] = useState<WorkspaceState>(() => createDefaultWorkspace());
   const [isLoaded, setIsLoaded] = useState(false);
   const [status, setStatus] = useState("작업공간 불러오는 중");
+  const latestWorkspace = useRef(workspace);
 
   useEffect(() => {
     let isActive = true;
@@ -54,14 +55,22 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    latestWorkspace.current = workspace;
+  }, [workspace]);
+
   const saveCurrentWorkspace = useCallback(async (nextWorkspace: WorkspaceState) => {
     try {
       setStatus("저장 중");
       await saveWorkspace(nextWorkspace);
-      setStatus(`저장됨 ${formatStatusTime(new Date())}`);
+      if (latestWorkspace.current === nextWorkspace) {
+        setStatus(`저장됨 ${formatStatusTime(new Date())}`);
+      }
     } catch (error) {
       console.error("Failed to save workspace", error);
-      setStatus("저장 실패");
+      if (latestWorkspace.current === nextWorkspace) {
+        setStatus("저장 실패");
+      }
     }
   }, []);
 
@@ -125,8 +134,25 @@ export default function App() {
   }, []);
 
   const handleDropPaths = useCallback((frameId: string, paths: string[]) => {
-    setWorkspace((current) => addFilesToFrame(current, frameId, paths));
-    setStatus(`${paths.length}개 파일 드롭됨`);
+    setWorkspace((current) => {
+      const targetFrame = current.frames.find((frame) => frame.id === frameId);
+      if (targetFrame?.kind !== "work") {
+        setStatus("작업문서 프레임에만 파일을 드롭할 수 있습니다");
+        return current;
+      }
+
+      const next = addFilesToFrame(current, frameId, paths);
+      const updatedFrame = next.frames.find((frame) => frame.id === frameId);
+      const addedCount = Math.max(
+        0,
+        (updatedFrame?.items.length ?? 0) - targetFrame.items.length,
+      );
+
+      setStatus(
+        addedCount > 0 ? `${addedCount}개 파일 드롭됨` : "추가할 새 파일이 없습니다",
+      );
+      return next;
+    });
   }, []);
 
   useNativeFileDrop(handleDropPaths);
