@@ -108,9 +108,16 @@ export default function App() {
   }, []);
 
   const handleAddFiles = useCallback(async (frameId: string) => {
-    const paths = await pickFiles();
-    if (paths.length === 0) return;
+    let paths: string[];
+    try {
+      paths = await pickFiles();
+    } catch (error) {
+      console.error("Failed to pick files", error);
+      setStatus("파일 선택 실패");
+      return;
+    }
 
+    if (paths.length === 0) return;
     setWorkspace((current) => addFilesToFrame(current, frameId, paths));
     setStatus(`${paths.length}개 파일 추가됨`);
   }, []);

@@ -12,6 +12,7 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "File Shortcut Manager",
         "width": 1120,
         "height": 680,

@@ -1,5 +1,7 @@
 use serde_json::Value;
 use std::fs;
+use std::fs::OpenOptions;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use tauri::Manager;
 
@@ -54,7 +56,88 @@ fn save_settings_to_path(path: &Path, settings: &Value) -> Result<(), String> {
 
     let text = serde_json::to_string_pretty(&settings)
         .map_err(|error| format!("Failed to serialize settings: {error}"))?;
-    fs::write(path, text).map_err(|error| format!("Failed to write settings: {error}"))
+    let temp_path = temp_path_for(path);
+    write_temp_settings(&temp_path, text.as_bytes())?;
+    if let Err(error) = backup_existing_settings(path) {
+        let _ = fs::remove_file(&temp_path);
+        return Err(error);
+    }
+
+    replace_settings_file(&temp_path, path).map_err(|error| {
+        let _ = fs::remove_file(&temp_path);
+        error
+    })
+}
+
+fn write_temp_settings(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let mut file = OpenOptions::new()
+        .create(true)
+        .truncate(true)
+        .write(true)
+        .open(path)
+        .map_err(|error| format!("Failed to open temporary settings file: {error}"))?;
+    file.write_all(bytes)
+        .map_err(|error| format!("Failed to write temporary settings file: {error}"))?;
+    file.sync_all()
+        .map_err(|error| format!("Failed to flush temporary settings file: {error}"))
+}
+
+fn backup_existing_settings(path: &Path) -> Result<(), String> {
+    if !path.exists() {
+        return Ok(());
+    }
+
+    let backup = pre_save_backup_path_for(path);
+    if backup.exists() {
+        return Ok(());
+    }
+
+    fs::copy(path, &backup).map_err(|error| format!("Failed to back up settings: {error}"))?;
+    Ok(())
+}
+
+fn pre_save_backup_path_for(path: &Path) -> PathBuf {
+    let mut backup = path.as_os_str().to_os_string();
+    backup.push(".pre-save.bak");
+    PathBuf::from(backup)
+}
+
+fn temp_path_for(path: &Path) -> PathBuf {
+    let mut temp = path.as_os_str().to_os_string();
+    temp.push(".tmp");
+    PathBuf::from(temp)
+}
+
+#[cfg(windows)]
+fn replace_settings_file(temp_path: &Path, path: &Path) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+    };
+
+    let temp_wide: Vec<u16> = temp_path.as_os_str().encode_wide().chain([0]).collect();
+    let path_wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let result = unsafe {
+        MoveFileExW(
+            temp_wide.as_ptr(),
+            path_wide.as_ptr(),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+        )
+    };
+
+    if result == 0 {
+        return Err(format!(
+            "Failed to replace settings file: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn replace_settings_file(temp_path: &Path, path: &Path) -> Result<(), String> {
+    fs::rename(temp_path, path).map_err(|error| format!("Failed to replace settings file: {error}"))
 }
 
 fn backup_path_for(path: &Path) -> PathBuf {
@@ -137,6 +220,49 @@ mod tests {
         assert_eq!(
             load_settings_from_path(&path).expect("saved settings should load"),
             Some(settings)
+        );
+        remove_temp_dir(dir);
+    }
+
+    #[test]
+    fn save_keeps_existing_settings_when_temporary_write_fails() {
+        let dir = temp_settings_dir("temp-write-fails");
+        let path = dir.join(SETTINGS_FILE);
+        let temp_path = temp_path_for(&path);
+        fs::create_dir_all(&dir).expect("temp dir should be created");
+        fs::write(&path, r#"{"old":true}"#).expect("old settings should be written");
+        fs::create_dir(&temp_path).expect("temporary path should be blocked by a directory");
+
+        let result = save_settings_to_path(&path, &json!({ "new": true }));
+
+        assert!(result.is_err());
+        assert_eq!(
+            fs::read_to_string(&path).expect("old settings should remain"),
+            r#"{"old":true}"#
+        );
+        remove_temp_dir(dir);
+    }
+
+    #[test]
+    fn save_creates_one_pre_save_backup_without_overwriting_it() {
+        let dir = temp_settings_dir("pre-save-backup");
+        let path = dir.join(SETTINGS_FILE);
+        let backup = pre_save_backup_path_for(&path);
+        let next_settings = json!({ "new": true });
+        let final_settings = json!({ "final": true });
+        fs::create_dir_all(&dir).expect("temp dir should be created");
+        fs::write(&path, r#"{"old":true}"#).expect("old settings should be written");
+
+        save_settings_to_path(&path, &next_settings).expect("settings should save");
+        save_settings_to_path(&path, &final_settings).expect("settings should save again");
+
+        assert_eq!(
+            load_settings_from_path(&path).expect("new settings should load"),
+            Some(final_settings)
+        );
+        assert_eq!(
+            fs::read_to_string(&backup).expect("pre-save backup should be created"),
+            r#"{"old":true}"#
         );
         remove_temp_dir(dir);
     }
