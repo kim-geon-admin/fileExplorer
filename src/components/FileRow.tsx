@@ -5,8 +5,8 @@ type FileRowProps = {
   item: ShortcutItem;
   isSelected: boolean;
   canReorder: boolean;
-  onBeginDrag: (event: PointerEvent<HTMLElement>, itemId: string) => void;
-  onDragKeyDown: (event: KeyboardEvent<HTMLElement>, itemId: string) => void;
+  onBeginDrag: (event: PointerEvent<HTMLButtonElement>, itemId: string) => void;
+  onDragKeyDown: (event: KeyboardEvent<HTMLButtonElement>, itemId: string) => void;
   onSelect: () => void;
   onOpen: () => void;
 };
@@ -20,37 +20,18 @@ export function FileRow({
   onSelect,
   onOpen,
 }: FileRowProps) {
-  const handleRowKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      onOpen();
-      return;
-    }
-
-    if (event.key === " ") {
-      event.preventDefault();
-      onSelect();
-    }
-  };
-
   return (
     <div
       className={`file-row${isSelected ? " file-row--selected" : ""}${
         canReorder ? " file-row--reorderable" : ""
       }`}
       data-file-id={item.id}
-      role="button"
-      tabIndex={0}
-      onClick={onSelect}
-      onDoubleClick={onOpen}
-      onKeyDown={handleRowKeyDown}
       title={item.path}
     >
       {canReorder ? (
-        <span
+        <button
           className="file-row__drag-handle"
-          role="button"
-          tabIndex={0}
+          type="button"
           aria-label={`Move file ${item.displayName}`}
           title="Move file"
           onClick={(event) => event.stopPropagation()}
@@ -66,18 +47,25 @@ export function FileRow({
           onPointerDown={(event) => onBeginDrag(event, item.id)}
         >
           ::
-        </span>
+        </button>
       ) : null}
-      <span
-        className="file-row__icon"
-        aria-hidden="true"
-        style={{ backgroundColor: item.iconColor }}
-      />
-      <span className="file-row__content">
-        <span className="file-row__name">{item.displayName}</span>
-        <span className="file-row__path">{item.path}</span>
-      </span>
-      <span className="file-row__meta">{formatLastExecuted(item.lastExecutedAt)}</span>
+      <button
+        className="file-row__main"
+        type="button"
+        onClick={onSelect}
+        onDoubleClick={onOpen}
+      >
+        <span
+          className="file-row__icon"
+          aria-hidden="true"
+          style={{ backgroundColor: item.iconColor }}
+        />
+        <span className="file-row__content">
+          <span className="file-row__name">{item.displayName}</span>
+          <span className="file-row__path">{item.path}</span>
+        </span>
+        <span className="file-row__meta">{formatLastExecuted(item.lastExecutedAt)}</span>
+      </button>
     </div>
   );
 }

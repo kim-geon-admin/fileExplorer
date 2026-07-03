@@ -73,6 +73,9 @@ export function ShortcutFrame({
       if (!currentDrag || isRecentFrame) {
         return;
       }
+      if (event.pointerId !== currentDrag.pointerId) {
+        return;
+      }
 
       const target = document
         .elementFromPoint(event.clientX, event.clientY)
@@ -103,7 +106,11 @@ export function ShortcutFrame({
       }
     };
 
-    const stopDragging = () => {
+    const stopDragging = (event: globalThis.PointerEvent) => {
+      if (fileDrag.current?.pointerId !== event.pointerId) {
+        return;
+      }
+
       releasePointerCapture(fileDrag.current);
       fileDrag.current = null;
     };
@@ -116,10 +123,12 @@ export function ShortcutFrame({
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerup", stopDragging);
       window.removeEventListener("pointercancel", stopDragging);
+      releasePointerCapture(fileDrag.current);
+      fileDrag.current = null;
     };
   }, [frame.id, frame.items, isRecentFrame, onMoveFileWithinFrame]);
 
-  const beginFileDrag = (event: PointerEvent<HTMLElement>, itemId: string) => {
+  const beginFileDrag = (event: PointerEvent<HTMLButtonElement>, itemId: string) => {
     if (isRecentFrame) return;
 
     event.preventDefault();
@@ -132,7 +141,7 @@ export function ShortcutFrame({
     };
   };
 
-  const handleFileDragKeyDown = (event: KeyboardEvent<HTMLElement>, itemId: string) => {
+  const handleFileDragKeyDown = (event: KeyboardEvent<HTMLButtonElement>, itemId: string) => {
     if (event.key !== "ArrowUp" && event.key !== "ArrowDown") {
       return;
     }

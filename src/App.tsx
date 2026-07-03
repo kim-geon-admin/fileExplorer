@@ -126,13 +126,13 @@ export default function App() {
 
   const handleMoveFrame = useCallback((activeFrameId: string, overFrameId: string) => {
     setWorkspace((current) => moveFrame(current, activeFrameId, overFrameId));
-    setStatus("Frame order updated");
+    setStatus("프레임 순서가 변경되었습니다");
   }, []);
 
   const handleMoveFileWithinFrame = useCallback(
     (frameId: string, activeItemId: string, overItemId: string) => {
       setWorkspace((current) => moveFileWithinFrame(current, frameId, activeItemId, overItemId));
-      setStatus("File order updated");
+      setStatus("파일 순서가 변경되었습니다");
     },
     [],
   );

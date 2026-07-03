@@ -309,25 +309,20 @@ button:disabled {
   width: 100%;
   min-height: 48px;
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: 6px;
   border: 1px solid transparent;
   border-radius: 6px;
-  padding: 6px 8px;
+  padding: 0;
   background: transparent;
   color: #253044;
-  cursor: pointer;
   text-align: left;
 }
 
-.file-row:focus-visible {
-  outline: 2px solid rgba(47, 107, 85, 0.45);
-  outline-offset: 1px;
-}
-
 .file-row--reorderable {
-  grid-template-columns: 18px 28px minmax(0, 1fr) auto;
+  grid-template-columns: 18px minmax(0, 1fr);
+  padding-left: 8px;
 }
 
 .file-row__drag-handle {
@@ -340,6 +335,9 @@ button:disabled {
   font-size: 10px;
   font-weight: 850;
   letter-spacing: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
   cursor: grab;
   touch-action: none;
 }
@@ -353,7 +351,8 @@ button:disabled {
   color: #2f6b55;
 }
 
-.file-row:hover {
+.file-row:hover,
+.file-row:focus-within {
   background: #eef3f5;
 }
 
@@ -367,6 +366,25 @@ button:disabled {
   height: 24px;
   border-radius: 6px;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.45);
+}
+
+.file-row__main {
+  width: 100%;
+  min-height: 46px;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  padding: 6px 8px;
+  background: transparent;
+  color: #253044;
+  text-align: left;
+}
+
+.file-row__main:focus-visible {
+  outline: 2px solid rgba(47, 107, 85, 0.45);
+  outline-offset: -2px;
 }
 
 .file-row__content {

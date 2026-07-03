@@ -62,6 +62,10 @@ export function FrameStrip({
     const handlePointerMove = (event: globalThis.PointerEvent) => {
       const currentResize = resizeDrag.current;
       if (currentResize) {
+        if (event.pointerId !== currentResize.pointerId) {
+          return;
+        }
+
         const deltaRatio = (event.clientX - currentResize.lastX) / currentResize.stripWidth;
         resizeDrag.current = { ...currentResize, lastX: event.clientX };
         onResizePair(currentResize.leftFrameId, currentResize.rightFrameId, deltaRatio);
@@ -70,6 +74,9 @@ export function FrameStrip({
 
       const currentFrameDrag = frameDrag.current;
       if (!currentFrameDrag) {
+        return;
+      }
+      if (event.pointerId !== currentFrameDrag.pointerId) {
         return;
       }
 
@@ -99,11 +106,15 @@ export function FrameStrip({
       }
     };
 
-    const stopDragging = () => {
-      releasePointerCapture(resizeDrag.current);
-      releasePointerCapture(frameDrag.current);
-      resizeDrag.current = null;
-      frameDrag.current = null;
+    const stopDragging = (event: globalThis.PointerEvent) => {
+      if (resizeDrag.current?.pointerId === event.pointerId) {
+        releasePointerCapture(resizeDrag.current);
+        resizeDrag.current = null;
+      }
+      if (frameDrag.current?.pointerId === event.pointerId) {
+        releasePointerCapture(frameDrag.current);
+        frameDrag.current = null;
+      }
     };
 
     window.addEventListener("pointermove", handlePointerMove);
@@ -114,6 +125,10 @@ export function FrameStrip({
       window.removeEventListener("pointermove", handlePointerMove);
       window.removeEventListener("pointerup", stopDragging);
       window.removeEventListener("pointercancel", stopDragging);
+      releasePointerCapture(resizeDrag.current);
+      releasePointerCapture(frameDrag.current);
+      resizeDrag.current = null;
+      frameDrag.current = null;
     };
   }, [frames, onMoveFrame, onResizePair]);
 
