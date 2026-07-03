@@ -146,6 +146,19 @@ describe("workspace domain state", () => {
     expect(frame?.items[0].id).toEqual(expect.any(String));
   });
 
+  it("treats slash and backslash variants as duplicate paths in a work frame", () => {
+    const state = addWorkFrame(createDefaultWorkspace(), "Tools");
+    const frameId = workFrames(state.frames)[0].id;
+
+    const updated = addFilesToFrame(state, frameId, [
+      "C:\\Apps\\Alpha.exe",
+      "C:/Apps/Alpha.exe",
+    ]);
+    const frame = updated.frames.find((item) => item.id === frameId);
+
+    expect(frame?.items.map((item) => item.path)).toEqual(["C:\\Apps\\Alpha.exe"]);
+  });
+
   it("does not add files to the recent frame", () => {
     const updated = addFilesToFrame(createDefaultWorkspace(), "recent", [
       "C:\\Apps\\Alpha.exe",
@@ -209,6 +222,23 @@ describe("workspace domain state", () => {
       alpha.id,
       beta.id,
     ]);
+  });
+
+  it("does not move files within the recent frame", () => {
+    const state = recordExecution(
+      recordExecution(
+        createDefaultWorkspace(),
+        "C:\\Apps\\Alpha.exe",
+        "2026-07-03T00:00:00.000Z",
+      ),
+      "C:\\Apps\\Beta.exe",
+      "2026-07-03T01:00:00.000Z",
+    );
+    const [beta, alpha] = state.frames[0].items;
+
+    const moved = moveFileWithinFrame(state, "recent", alpha.id, beta.id);
+
+    expect(moved.frames[0].items.map((item) => item.id)).toEqual([beta.id, alpha.id]);
   });
 
   it("records execution in the recent frame, increments existing count, and caps history", () => {

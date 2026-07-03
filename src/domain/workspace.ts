@@ -34,11 +34,13 @@ const DEFAULT_WORK_TITLE = "작업문서";
 const PLACEHOLDER_ICON_COLOR = "#64748b";
 const MAX_RECENT_ITEMS = 30;
 
-let idCounter = 0;
-
 export const createId = (prefix = "id") => {
-  idCounter += 1;
-  return `${prefix}-${idCounter}`;
+  const randomId =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+
+  return `${prefix}-${randomId}`;
 };
 
 export const createDefaultWorkspace = (): WorkspaceState => ({
@@ -223,6 +225,10 @@ export const moveFileWithinFrame = (
   overItemId: string,
 ): WorkspaceState => {
   return updateFrame(state, frameId, (frame) => {
+    if (frame.kind !== "work") {
+      return frame;
+    }
+
     const activeIndex = frame.items.findIndex((item) => item.id === activeItemId);
     const overIndex = frame.items.findIndex((item) => item.id === overItemId);
 
@@ -272,7 +278,7 @@ const normalizeFrameWidths = (frames: ShortcutFrame[]) => {
   return frames.map((frame) => ({ ...frame, width }));
 };
 
-const normalizePathKey = (path: string) => path.toLocaleLowerCase();
+const normalizePathKey = (path: string) => path.replace(/\//g, "\\").toLowerCase();
 
 const getDisplayName = (path: string) => {
   const normalizedPath = path.replace(/\\/g, "/");
