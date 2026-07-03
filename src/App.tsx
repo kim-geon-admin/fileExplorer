@@ -1,7 +1,163 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { FrameStrip } from "./components/FrameStrip";
+import { Toolbar } from "./components/Toolbar";
+import {
+  addFilesToFrame,
+  addWorkFrame,
+  createDefaultWorkspace,
+  deleteFrame,
+  deleteSelectedFile,
+  recordExecution,
+  renameFrame,
+  selectFile,
+  type WorkspaceState,
+} from "./domain/workspace";
+import { useAutoSave } from "./hooks/useAutoSave";
+import { useNativeFileDrop } from "./hooks/useNativeFileDrop";
+import {
+  loadWorkspace,
+  openShortcutPath,
+  pickFiles,
+  saveWorkspace,
+} from "./tauriApi";
+
+const DEFAULT_WORK_FRAME_TITLE = "작업문서";
+
 export default function App() {
+  const [workspace, setWorkspace] = useState<WorkspaceState>(() => createDefaultWorkspace());
+  const [isLoaded, setIsLoaded] = useState(false);
+  const [status, setStatus] = useState("작업공간 불러오는 중");
+
+  useEffect(() => {
+    let isActive = true;
+
+    loadWorkspace()
+      .then((loadedWorkspace) => {
+        if (!isActive) return;
+        setWorkspace(loadedWorkspace);
+        setStatus("준비됨");
+      })
+      .catch((error) => {
+        console.error("Failed to load workspace", error);
+        if (!isActive) return;
+        setWorkspace(createDefaultWorkspace());
+        setStatus("저장된 작업공간을 불러오지 못했습니다");
+      })
+      .finally(() => {
+        if (isActive) {
+          setIsLoaded(true);
+        }
+      });
+
+    return () => {
+      isActive = false;
+    };
+  }, []);
+
+  const saveCurrentWorkspace = useCallback(async (nextWorkspace: WorkspaceState) => {
+    try {
+      setStatus("저장 중");
+      await saveWorkspace(nextWorkspace);
+      setStatus(`저장됨 ${formatStatusTime(new Date())}`);
+    } catch (error) {
+      console.error("Failed to save workspace", error);
+      setStatus("저장 실패");
+    }
+  }, []);
+
+  useAutoSave(workspace, saveCurrentWorkspace, isLoaded);
+
+  const selectedFrame = useMemo(
+    () => workspace.frames.find((frame) => frame.id === workspace.selectedFrameId),
+    [workspace.frames, workspace.selectedFrameId],
+  );
+  const canDeleteSelectedFrame = selectedFrame?.kind === "work";
+
+  const selectFrame = useCallback((frameId: string) => {
+    setWorkspace((current) => ({ ...current, selectedFrameId: frameId }));
+  }, []);
+
+  const handleAddFrame = useCallback(() => {
+    const title = window.prompt("새 작업문서 프레임 이름", DEFAULT_WORK_FRAME_TITLE);
+    if (title === null) return;
+
+    setWorkspace((current) => addWorkFrame(current, title));
+    setStatus("작업문서 프레임 추가됨");
+  }, []);
+
+  const handleDeleteFrame = useCallback(() => {
+    setWorkspace((current) => deleteFrame(current, current.selectedFrameId));
+    setStatus("프레임 삭제됨");
+  }, []);
+
+  const handleRenameFrame = useCallback((frameId: string, title: string) => {
+    setWorkspace((current) => renameFrame(current, frameId, title));
+    setStatus("프레임 이름 변경됨");
+  }, []);
+
+  const handleAddFiles = useCallback(async (frameId: string) => {
+    const paths = await pickFiles();
+    if (paths.length === 0) return;
+
+    setWorkspace((current) => addFilesToFrame(current, frameId, paths));
+    setStatus(`${paths.length}개 파일 추가됨`);
+  }, []);
+
+  const handleDeleteSelectedFile = useCallback((frameId: string) => {
+    setWorkspace((current) => deleteSelectedFile(current, frameId));
+    setStatus("파일 삭제됨");
+  }, []);
+
+  const handleSelectFile = useCallback((frameId: string, itemId: string) => {
+    setWorkspace((current) => selectFile(current, frameId, itemId));
+  }, []);
+
+  const handleOpenFile = useCallback(async (path: string) => {
+    try {
+      await openShortcutPath(path);
+      const executedAt = new Date().toISOString();
+      setWorkspace((current) => recordExecution(current, path, executedAt));
+      setStatus(`열림 ${formatStatusTime(new Date(executedAt))}`);
+    } catch (error) {
+      console.error("Failed to open shortcut path", error);
+      setStatus("파일 열기 실패");
+    }
+  }, []);
+
+  const handleDropPaths = useCallback((frameId: string, paths: string[]) => {
+    setWorkspace((current) => addFilesToFrame(current, frameId, paths));
+    setStatus(`${paths.length}개 파일 드롭됨`);
+  }, []);
+
+  useNativeFileDrop(handleDropPaths);
+
   return (
     <main className="app-shell">
-      <div className="empty-state">File Shortcut Manager</div>
+      <Toolbar
+        status={status}
+        canDeleteFrame={Boolean(canDeleteSelectedFrame)}
+        onAddFrame={handleAddFrame}
+        onDeleteFrame={handleDeleteFrame}
+      />
+      <FrameStrip
+        frames={workspace.frames}
+        selectedFrameId={workspace.selectedFrameId}
+        onSelectFrame={selectFrame}
+        onRenameFrame={handleRenameFrame}
+        onAddFiles={handleAddFiles}
+        onDeleteSelectedFile={handleDeleteSelectedFile}
+        onSelectFile={handleSelectFile}
+        onOpenFile={handleOpenFile}
+      />
     </main>
   );
+}
+
+const statusTimeFormatter = new Intl.DateTimeFormat("ko-KR", {
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+function formatStatusTime(date: Date) {
+  return statusTimeFormatter.format(date);
 }
