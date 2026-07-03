@@ -124,6 +124,63 @@ describe("workspace domain state", () => {
         frames: [recent],
       });
     });
+
+    it("filters frames with invalid selected item ids", () => {
+      const recent = {
+        id: "recent",
+        kind: "recent",
+        title: "Recent",
+        width: 0.5,
+        selectedItemId: null,
+        items: [],
+      };
+      const saved = {
+        selectedFrameId: "work-1",
+        frames: [
+          recent,
+          {
+            id: "work-1",
+            kind: "work",
+            title: "Work",
+            width: 0.5,
+            selectedItemId: 123,
+            items: [],
+          },
+        ],
+      };
+
+      expect(coerceWorkspace(saved)).toEqual({
+        selectedFrameId: "work-1",
+        frames: [recent],
+      });
+    });
+
+    it("returns the default workspace when the recent frame has malformed items", () => {
+      const saved = {
+        selectedFrameId: "recent",
+        frames: [
+          {
+            id: "recent",
+            kind: "recent",
+            title: "Recent",
+            width: 1,
+            selectedItemId: null,
+            items: [
+              {
+                id: "item-1",
+                displayName: "Alpha.exe",
+                path: "C:\\Apps\\Alpha.exe",
+                iconColor: "#64748b",
+                lastExecutedAt: null,
+                executionCount: "once",
+              },
+            ],
+          },
+        ],
+      };
+
+      expect(coerceWorkspace(saved)).toEqual(createDefaultWorkspace());
+    });
   });
 
   it("starts with only the recent frame selected", () => {

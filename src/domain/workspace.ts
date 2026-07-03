@@ -306,7 +306,25 @@ const isShortcutFrame = (value: unknown): value is ShortcutFrame => {
     (frame.kind === "recent" || frame.kind === "work") &&
     typeof frame.title === "string" &&
     typeof frame.width === "number" &&
-    Array.isArray(frame.items)
+    (frame.selectedItemId === null || typeof frame.selectedItemId === "string") &&
+    Array.isArray(frame.items) &&
+    frame.items.every(isShortcutItem)
+  );
+};
+
+const isShortcutItem = (value: unknown): value is ShortcutItem => {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+
+  const item = value as Partial<ShortcutItem>;
+  return (
+    typeof item.id === "string" &&
+    typeof item.displayName === "string" &&
+    typeof item.path === "string" &&
+    typeof item.iconColor === "string" &&
+    (item.lastExecutedAt === null || typeof item.lastExecutedAt === "string") &&
+    typeof item.executionCount === "number"
   );
 };
 
