@@ -8,19 +8,20 @@ The first version should be useful quickly. Details such as visual polish, sorti
 
 ## Recommended Platform
 
-Use WPF on .NET 8 for the first implementation.
+Use Tauri 2 with React, TypeScript, Vite, and small Rust commands for native OS operations.
 
 Reasons:
 
-- Windows-native drag and drop support is strong for files, paths, and app launch behavior.
-- It is lighter than Electron and produces a conventional installable Windows app.
-- Native file icons can be added through Windows shell APIs after the core UI works.
-- A simple MVVM structure keeps the app maintainable without adding a heavy framework.
+- Tauri produces a lighter installable desktop app than Electron while still allowing a polished web-based UI.
+- React and TypeScript make the frame/list interactions easier to iterate on while the design is still evolving.
+- Pointer-event based drag sorting can support frame reordering and file reordering without depending on browser HTML5 drag behavior.
+- Tauri can receive native file drop events from Desktop/File Explorer and can build Windows installers.
+- Rust commands can handle local settings persistence and default-app file launching without making the UI layer too native-specific.
 
 Alternatives considered:
 
-- Electron: fastest web-style UI development, but heavier runtime and less aligned with the lightweight goal.
-- Tauri: lighter than Electron, but Windows shell integration would likely require more Rust-side implementation.
+- WPF/.NET: strong Windows-native integration and direct shell access, but UI iteration and styling are less flexible.
+- Electron: fastest web-style desktop development, but heavier runtime and less aligned with the lightweight goal.
 
 ## Main Window
 
@@ -32,6 +33,8 @@ Top-level controls:
 - Delete selected work document frame.
 
 The content area is a horizontal set of resizable frames. Frames stay inside the window. When one frame grows, adjacent frames shrink, with minimum widths enforced so controls remain usable.
+
+The UI uses a web layout inside Tauri. Frame resizing is implemented with pointer events and proportional widths, not by opening additional native windows.
 
 ## Frame Types
 
@@ -70,6 +73,8 @@ To avoid interaction conflicts:
 - The title text handles double-click editing.
 - A small handle next to the title handles frame dragging.
 
+Frame drag sorting uses pointer-based frontend interaction. It does not use the browser HTML5 drag/drop API so native file drops from the OS can remain available.
+
 ## File Items
 
 Each file item stores:
@@ -94,6 +99,8 @@ Interaction:
 - Drag from File Explorer/Desktop into a frame adds the file or folder.
 - Dragging an item out to Explorer/Desktop is a later enhancement unless it is straightforward during implementation.
 
+Internal file sorting uses pointer-based frontend interaction. External file drops use Tauri's native drag-drop event and map the drop position to the target frame.
+
 ## Persistence
 
 Store user layout and shortcuts as JSON under the user's local app data directory.
@@ -111,6 +118,14 @@ Stored data:
 - Frequently used apps execution metadata.
 
 The app saves after meaningful changes, such as adding/removing/reordering frames, adding/removing/reordering files, renaming frames, resizing frames, and launching files.
+
+Persistence is handled through Rust commands:
+
+- `load_settings`
+- `save_settings`
+- `open_path`
+
+The React app owns interactive state and calls these commands for disk and OS operations.
 
 ## Error Handling
 
@@ -140,6 +155,8 @@ Core tests should focus on logic that can be tested without a running UI:
 - Adding dropped paths while avoiding duplicates in the same frame.
 - Updating execution history after launching a file.
 
+Frontend tests use Vitest for state reducers and interaction helpers. Rust tests cover settings file behavior and path launch command validation where practical.
+
 Manual verification should cover:
 
 - File picker add flow.
@@ -153,7 +170,7 @@ Manual verification should cover:
 
 Build the first usable desktop version with:
 
-- WPF .NET 8 app scaffold.
+- Tauri 2 app scaffold with React, TypeScript, and Vite.
 - Main window with top toolbar.
 - Default frequently used apps frame.
 - Add/delete work document frame.
