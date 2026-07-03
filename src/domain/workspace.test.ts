@@ -10,6 +10,7 @@ import {
   moveFrame,
   recordExecution,
   renameFrame,
+  resizeAdjacentFrames,
   selectFile,
   setFrameWidths,
   type ShortcutFrame,
@@ -323,6 +324,59 @@ describe("workspace domain state", () => {
     ]);
 
     expect(resized.frames.map((frame) => frame.width)).toEqual([0.35, 0.65]);
+  });
+
+  it("resizes adjacent frames by ratio while keeping their total width stable", () => {
+    const withFrames = addWorkFrame(addWorkFrame(createDefaultWorkspace(), "First"), "Second");
+    const [firstWork, secondWork] = workFrames(withFrames.frames);
+    const state = setFrameWidths(withFrames, [
+      { frameId: "recent", width: 0.2 },
+      { frameId: firstWork.id, width: 0.3 },
+      { frameId: secondWork.id, width: 0.5 },
+    ]);
+    const [recent, resizedLeftTarget, resizedRightTarget] = state.frames;
+
+    const resized = resizeAdjacentFrames(
+      state,
+      resizedLeftTarget.id,
+      resizedRightTarget.id,
+      0.08,
+    );
+
+    expect(resized.frames[0].width).toBe(0.2);
+    expect(resized.frames[1].width).toBeCloseTo(0.38);
+    expect(resized.frames[2].width).toBeCloseTo(0.42);
+    expect(resized.frames[1].width + resized.frames[2].width).toBeCloseTo(
+      resizedLeftTarget.width + resizedRightTarget.width,
+    );
+    expect(resized.frames[0]).toBe(recent);
+  });
+
+  it("enforces minimum widths when resizing adjacent frames", () => {
+    const state = addWorkFrame(addWorkFrame(createDefaultWorkspace(), "First"), "Second");
+    const [recent, firstWork, secondWork] = state.frames;
+
+    const resizedLeft = resizeAdjacentFrames(state, firstWork.id, secondWork.id, -0.4);
+    const resizedRight = resizeAdjacentFrames(state, firstWork.id, secondWork.id, 0.4);
+
+    expect(resizedLeft.frames.map((frame) => frame.width)).toEqual([
+      recent.width,
+      0.18,
+      firstWork.width + secondWork.width - 0.18,
+    ]);
+    expect(resizedRight.frames.map((frame) => frame.width)).toEqual([
+      recent.width,
+      firstWork.width + secondWork.width - 0.18,
+      0.18,
+    ]);
+  });
+
+  it("does not resize missing or non-adjacent frame pairs", () => {
+    const state = addWorkFrame(addWorkFrame(createDefaultWorkspace(), "First"), "Second");
+    const [recent, firstWork, secondWork] = state.frames;
+
+    expect(resizeAdjacentFrames(state, recent.id, secondWork.id, 0.1)).toBe(state);
+    expect(resizeAdjacentFrames(state, firstWork.id, "missing", 0.1)).toBe(state);
   });
 
   it("adds files to a work frame and avoids duplicate paths case-insensitively", () => {

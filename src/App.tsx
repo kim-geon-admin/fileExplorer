@@ -7,8 +7,11 @@ import {
   createDefaultWorkspace,
   deleteFrame,
   deleteSelectedFile,
+  moveFileWithinFrame,
+  moveFrame,
   recordExecution,
   renameFrame,
+  resizeAdjacentFrames,
   selectFile,
   type WorkspaceState,
 } from "./domain/workspace";
@@ -121,6 +124,28 @@ export default function App() {
     setWorkspace((current) => selectFile(current, frameId, itemId));
   }, []);
 
+  const handleMoveFrame = useCallback((activeFrameId: string, overFrameId: string) => {
+    setWorkspace((current) => moveFrame(current, activeFrameId, overFrameId));
+    setStatus("Frame order updated");
+  }, []);
+
+  const handleMoveFileWithinFrame = useCallback(
+    (frameId: string, activeItemId: string, overItemId: string) => {
+      setWorkspace((current) => moveFileWithinFrame(current, frameId, activeItemId, overItemId));
+      setStatus("File order updated");
+    },
+    [],
+  );
+
+  const handleResizePair = useCallback(
+    (leftFrameId: string, rightFrameId: string, deltaRatio: number) => {
+      setWorkspace((current) =>
+        resizeAdjacentFrames(current, leftFrameId, rightFrameId, deltaRatio),
+      );
+    },
+    [],
+  );
+
   const handleOpenFile = useCallback(async (path: string) => {
     try {
       await openShortcutPath(path);
@@ -174,6 +199,9 @@ export default function App() {
         onDeleteSelectedFile={handleDeleteSelectedFile}
         onSelectFile={handleSelectFile}
         onOpenFile={handleOpenFile}
+        onMoveFrame={handleMoveFrame}
+        onMoveFileWithinFrame={handleMoveFileWithinFrame}
+        onResizePair={handleResizePair}
       />
     </main>
   );

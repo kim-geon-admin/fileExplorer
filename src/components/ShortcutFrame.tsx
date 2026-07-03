@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { FileRow } from "./FileRow";
 import type { ShortcutFrame as ShortcutFrameModel } from "../domain/workspace";
 
@@ -11,6 +11,13 @@ type ShortcutFrameProps = {
   onDeleteSelectedFile: (frameId: string) => void;
   onSelectFile: (frameId: string, itemId: string) => void;
   onOpenFile: (path: string) => void;
+  onBeginFrameDrag: (event: PointerEvent<HTMLButtonElement>, frameId: string) => void;
+  onMoveFileWithinFrame: (frameId: string, activeItemId: string, overItemId: string) => void;
+};
+
+type FileDragState = {
+  activeItemId: string;
+  lastOverItemId: string;
 };
 
 export function ShortcutFrame({
@@ -22,10 +29,14 @@ export function ShortcutFrame({
   onDeleteSelectedFile,
   onSelectFile,
   onOpenFile,
+  onBeginFrameDrag,
+  onMoveFileWithinFrame,
 }: ShortcutFrameProps) {
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [draftTitle, setDraftTitle] = useState(frame.title);
   const titleInputRef = useRef<HTMLInputElement>(null);
+  const frameRef = useRef<HTMLElement>(null);
+  const fileDrag = useRef<FileDragState | null>(null);
   const isRecentFrame = frame.kind === "recent";
   const selectedItem = frame.items.find((item) => item.id === frame.selectedItemId);
 
@@ -41,6 +52,56 @@ export function ShortcutFrame({
       titleInputRef.current?.select();
     }
   }, [isEditingTitle]);
+
+  useEffect(() => {
+    const handlePointerMove = (event: globalThis.PointerEvent) => {
+      const currentDrag = fileDrag.current;
+      if (!currentDrag || isRecentFrame) {
+        return;
+      }
+
+      const target = document
+        .elementFromPoint(event.clientX, event.clientY)
+        ?.closest<HTMLElement>("[data-file-id]");
+      const overItemId = target?.dataset.fileId;
+      if (
+        !overItemId ||
+        !frameRef.current?.contains(target) ||
+        overItemId === currentDrag.activeItemId ||
+        overItemId === currentDrag.lastOverItemId
+      ) {
+        return;
+      }
+
+      fileDrag.current = { ...currentDrag, lastOverItemId: overItemId };
+      onMoveFileWithinFrame(frame.id, currentDrag.activeItemId, overItemId);
+    };
+
+    const stopDragging = () => {
+      fileDrag.current = null;
+    };
+
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", stopDragging);
+    window.addEventListener("pointercancel", stopDragging);
+
+    return () => {
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", stopDragging);
+      window.removeEventListener("pointercancel", stopDragging);
+    };
+  }, [frame.id, isRecentFrame, onMoveFileWithinFrame]);
+
+  const beginFileDrag = (event: PointerEvent<HTMLElement>, itemId: string) => {
+    if (isRecentFrame) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    fileDrag.current = {
+      activeItemId: itemId,
+      lastOverItemId: itemId,
+    };
+  };
 
   const beginTitleEdit = () => {
     if (isRecentFrame) return;
@@ -61,13 +122,25 @@ export function ShortcutFrame({
 
   return (
     <article
+      ref={frameRef}
       className={`shortcut-frame${isSelected ? " shortcut-frame--selected" : ""}`}
       data-frame-id={frame.id}
-      style={{ flexBasis: `${frame.width * 100}%` }}
       onClick={() => onSelectFrame(frame.id)}
     >
       <div className="shortcut-frame__header">
         <div className="shortcut-frame__title-wrap">
+          {!isRecentFrame ? (
+            <button
+              className="frame-drag-handle"
+              type="button"
+              aria-label="Move frame"
+              title="Move frame"
+              onClick={(event) => event.stopPropagation()}
+              onPointerDown={(event) => onBeginFrameDrag(event, frame.id)}
+            >
+              ::
+            </button>
+          ) : null}
           {isEditingTitle ? (
             <input
               ref={titleInputRef}
@@ -131,6 +204,8 @@ export function ShortcutFrame({
                 key={item.id}
                 item={item}
                 isSelected={item.id === frame.selectedItemId}
+                canReorder={!isRecentFrame}
+                onBeginDrag={beginFileDrag}
                 onSelect={() => onSelectFile(frame.id, item.id)}
                 onOpen={() => onOpenFile(item.path)}
               />

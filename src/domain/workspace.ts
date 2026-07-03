@@ -33,6 +33,7 @@ const DEFAULT_RECENT_TITLE = "자주 쓰는 앱";
 const DEFAULT_WORK_TITLE = "작업문서";
 const PLACEHOLDER_ICON_COLOR = "#64748b";
 const MAX_RECENT_ITEMS = 30;
+const MIN_FRAME_WIDTH = 0.18;
 
 export const createId = (prefix = "id") => {
   const randomId =
@@ -172,6 +173,49 @@ export const setFrameWidths = (
     ),
   };
 };
+
+export function resizeAdjacentFrames(
+  state: WorkspaceState,
+  leftFrameId: string,
+  rightFrameId: string,
+  deltaRatio: number,
+): WorkspaceState {
+  const leftIndex = state.frames.findIndex((frame) => frame.id === leftFrameId);
+  const rightIndex = state.frames.findIndex((frame) => frame.id === rightFrameId);
+
+  if (
+    leftIndex === -1 ||
+    rightIndex === -1 ||
+    rightIndex !== leftIndex + 1 ||
+    !Number.isFinite(deltaRatio)
+  ) {
+    return state;
+  }
+
+  const leftFrame = state.frames[leftIndex];
+  const rightFrame = state.frames[rightIndex];
+  const pairWidth = leftFrame.width + rightFrame.width;
+  const minWidth = Math.min(MIN_FRAME_WIDTH, pairWidth / 2);
+  const nextLeftWidth = clamp(leftFrame.width + deltaRatio, minWidth, pairWidth - minWidth);
+  const nextRightWidth = pairWidth - nextLeftWidth;
+
+  if (nextLeftWidth === leftFrame.width && nextRightWidth === rightFrame.width) {
+    return state;
+  }
+
+  return {
+    ...state,
+    frames: state.frames.map((frame, index) => {
+      if (index === leftIndex) {
+        return { ...frame, width: nextLeftWidth };
+      }
+      if (index === rightIndex) {
+        return { ...frame, width: nextRightWidth };
+      }
+      return frame;
+    }),
+  };
+}
 
 export const addFilesToFrame = (
   state: WorkspaceState,
@@ -339,6 +383,9 @@ const normalizeFrameWidths = (frames: ShortcutFrame[]) => {
 };
 
 const normalizePathKey = (path: string) => path.replace(/\//g, "\\").toLowerCase();
+
+const clamp = (value: number, min: number, max: number) =>
+  Math.min(Math.max(value, min), max);
 
 const getDisplayName = (path: string) => {
   const normalizedPath = path.replace(/\\/g, "/");

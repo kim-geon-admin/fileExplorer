@@ -1,21 +1,45 @@
+import type { PointerEvent } from "react";
 import type { ShortcutItem } from "../domain/workspace";
 
 type FileRowProps = {
   item: ShortcutItem;
   isSelected: boolean;
+  canReorder: boolean;
+  onBeginDrag: (event: PointerEvent<HTMLElement>, itemId: string) => void;
   onSelect: () => void;
   onOpen: () => void;
 };
 
-export function FileRow({ item, isSelected, onSelect, onOpen }: FileRowProps) {
+export function FileRow({
+  item,
+  isSelected,
+  canReorder,
+  onBeginDrag,
+  onSelect,
+  onOpen,
+}: FileRowProps) {
   return (
     <button
-      className={`file-row${isSelected ? " file-row--selected" : ""}`}
+      className={`file-row${isSelected ? " file-row--selected" : ""}${
+        canReorder ? " file-row--reorderable" : ""
+      }`}
       type="button"
+      data-file-id={item.id}
       onClick={onSelect}
       onDoubleClick={onOpen}
       title={item.path}
     >
+      {canReorder ? (
+        <span
+          className="file-row__drag-handle"
+          aria-label="Move file"
+          title="Move file"
+          onClick={(event) => event.stopPropagation()}
+          onPointerDown={(event) => onBeginDrag(event, item.id)}
+        >
+          ::
+        </span>
+      ) : null}
       <span
         className="file-row__icon"
         aria-hidden="true"
