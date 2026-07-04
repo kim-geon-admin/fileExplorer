@@ -9,6 +9,10 @@ type PhysicalPoint = {
 
 export function useNativeFileDrop(onDropPaths: DropHandler) {
   useEffect(() => {
+    if (!isTauriRuntime()) {
+      return undefined;
+    }
+
     let isActive = true;
     let cleanup: (() => void) | undefined;
 
@@ -45,6 +49,10 @@ export function useNativeFileDrop(onDropPaths: DropHandler) {
     };
   }, [onDropPaths]);
 }
+
+const isTauriRuntime = () =>
+  typeof window !== "undefined" &&
+  Boolean((window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__);
 
 function toCssPoint(position: PhysicalPoint) {
   const pixelRatio = window.devicePixelRatio || 1;

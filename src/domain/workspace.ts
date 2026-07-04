@@ -14,6 +14,7 @@ export type ShortcutFrame = {
   kind: FrameKind;
   title: string;
   width: number;
+  layoutRow?: number;
   selectedItemId: string | null;
   items: ShortcutItem[];
 };
@@ -29,11 +30,11 @@ export type FrameWidthUpdate = {
 };
 
 const RECENT_FRAME_ID = "recent";
-const DEFAULT_RECENT_TITLE = "자주 쓰는 앱";
-const DEFAULT_WORK_TITLE = "작업문서";
+const DEFAULT_RECENT_TITLE = "최근 사용 앱";
+const DEFAULT_WORK_TITLE = "워크스페이스";
 const PLACEHOLDER_ICON_COLOR = "#64748b";
 const MAX_RECENT_ITEMS = 30;
-const MIN_FRAME_WIDTH = 0.18;
+const MIN_FRAME_WIDTH = 0.12;
 
 export const createId = (prefix = "id") => {
   const randomId =
@@ -68,7 +69,7 @@ export function coerceWorkspace(value: unknown): WorkspaceState {
     return createDefaultWorkspace();
   }
 
-  const frames = maybe.frames.filter(isShortcutFrame);
+  const frames = maybe.frames.filter(isShortcutFrame).map(normalizeRecentFrame);
   const recentFrame = frames.find(
     (frame) => frame.kind === "recent" && frame.id === RECENT_FRAME_ID,
   );
@@ -82,6 +83,11 @@ export function coerceWorkspace(value: unknown): WorkspaceState {
     frames,
   };
 }
+
+const normalizeRecentFrame = (frame: ShortcutFrame): ShortcutFrame =>
+  frame.kind === "recent" && frame.id === RECENT_FRAME_ID
+    ? { ...frame, title: DEFAULT_RECENT_TITLE }
+    : frame;
 
 export const addWorkFrame = (state: WorkspaceState, rawTitle: string): WorkspaceState => {
   const title = normalizeWorkTitle(rawTitle);
@@ -158,6 +164,24 @@ export const moveFrame = (
   };
 };
 
+export const setFrameLayoutRow = (
+  state: WorkspaceState,
+  frameId: string,
+  layoutRow: number,
+): WorkspaceState => {
+  const target = state.frames.find((frame) => frame.id === frameId);
+  if (target?.kind !== "work" || !Number.isInteger(layoutRow) || layoutRow < 0) {
+    return state;
+  }
+
+  return {
+    ...state,
+    frames: state.frames.map((frame) =>
+      frame.id === frameId ? { ...frame, layoutRow } : frame,
+    ),
+  };
+};
+
 export const setFrameWidths = (
   state: WorkspaceState,
   updates: FrameWidthUpdate[],
@@ -186,7 +210,7 @@ export function resizeAdjacentFrames(
   if (
     leftIndex === -1 ||
     rightIndex === -1 ||
-    rightIndex !== leftIndex + 1 ||
+    !areVisualRowNeighbors(state.frames, leftIndex, rightIndex) ||
     !Number.isFinite(deltaRatio)
   ) {
     return state;
@@ -216,6 +240,30 @@ export function resizeAdjacentFrames(
     }),
   };
 }
+
+const getFrameLayoutRow = (frame: ShortcutFrame) =>
+  Number.isInteger(frame.layoutRow) && (frame.layoutRow ?? 0) > 0 ? frame.layoutRow ?? 0 : 0;
+
+const areVisualRowNeighbors = (
+  frames: ShortcutFrame[],
+  leftIndex: number,
+  rightIndex: number,
+) => {
+  const leftFrame = frames[leftIndex];
+  const rightFrame = frames[rightIndex];
+  const row = getFrameLayoutRow(leftFrame);
+
+  if (row !== getFrameLayoutRow(rightFrame)) {
+    return false;
+  }
+
+  const startIndex = Math.min(leftIndex, rightIndex);
+  const endIndex = Math.max(leftIndex, rightIndex);
+
+  return frames
+    .slice(startIndex + 1, endIndex)
+    .every((frame) => getFrameLayoutRow(frame) !== row);
+};
 
 export const addFilesToFrame = (
   state: WorkspaceState,
@@ -312,6 +360,56 @@ export const moveFileWithinFrame = (
   });
 };
 
+export const moveFileToFrame = (
+  state: WorkspaceState,
+  sourceFrameId: string,
+  itemId: string,
+  targetFrameId: string,
+): WorkspaceState => {
+  if (sourceFrameId === targetFrameId) {
+    return state;
+  }
+
+  const sourceFrame = state.frames.find((frame) => frame.id === sourceFrameId);
+  const targetFrame = state.frames.find((frame) => frame.id === targetFrameId);
+  if (sourceFrame?.kind !== "work" || targetFrame?.kind !== "work") {
+    return state;
+  }
+
+  const movingItem = sourceFrame.items.find((item) => item.id === itemId);
+  if (!movingItem) {
+    return state;
+  }
+
+  const existingTargetItem = targetFrame.items.find(
+    (item) => normalizePathKey(item.path) === normalizePathKey(movingItem.path),
+  );
+
+  return {
+    ...state,
+    selectedFrameId: targetFrame.id,
+    frames: state.frames.map((frame) => {
+      if (frame.id === sourceFrame.id) {
+        return {
+          ...frame,
+          selectedItemId: frame.selectedItemId === itemId ? null : frame.selectedItemId,
+          items: frame.items.filter((item) => item.id !== itemId),
+        };
+      }
+
+      if (frame.id === targetFrame.id) {
+        return {
+          ...frame,
+          selectedItemId: existingTargetItem?.id ?? movingItem.id,
+          items: existingTargetItem ? frame.items : [...frame.items, movingItem],
+        };
+      }
+
+      return frame;
+    }),
+  };
+};
+
 export const recordExecution = (
   state: WorkspaceState,
   path: string,
@@ -355,6 +453,10 @@ const isShortcutFrame = (value: unknown): value is ShortcutFrame => {
     typeof frame.width === "number" &&
     Number.isFinite(frame.width) &&
     frame.width > 0 &&
+    (frame.layoutRow === undefined ||
+      (typeof frame.layoutRow === "number" &&
+        Number.isInteger(frame.layoutRow) &&
+        frame.layoutRow >= 0)) &&
     (frame.selectedItemId === null || typeof frame.selectedItemId === "string") &&
     Array.isArray(frame.items) &&
     frame.items.every(isShortcutItem)

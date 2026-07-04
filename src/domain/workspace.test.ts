@@ -7,11 +7,13 @@ import {
   deleteFrame,
   deleteSelectedFile,
   moveFileWithinFrame,
+  moveFileToFrame,
   moveFrame,
   recordExecution,
   renameFrame,
   resizeAdjacentFrames,
   selectFile,
+  setFrameLayoutRow,
   setFrameWidths,
   type ShortcutFrame,
 } from "./workspace";
@@ -28,7 +30,7 @@ describe("workspace domain state", () => {
       expect(coerceWorkspace({ frames: [] })).toEqual(createDefaultWorkspace());
     });
 
-    it("preserves a saved valid workspace", () => {
+    it("preserves a saved valid workspace while normalizing the recent frame name", () => {
       const saved = {
         selectedFrameId: "work-1",
         frames: [
@@ -60,7 +62,32 @@ describe("workspace domain state", () => {
         ],
       };
 
-      expect(coerceWorkspace(saved)).toEqual(saved);
+      expect(coerceWorkspace(saved)).toEqual({
+        ...saved,
+        frames: [
+          {
+            ...saved.frames[0],
+            title: "최근 사용 앱",
+          },
+          saved.frames[1],
+        ],
+      });
+    });
+
+    it("normalizes legacy recent frame names", () => {
+      const recent = {
+        id: "recent",
+        kind: "recent",
+        title: "자주쓰는 앱",
+        width: 1,
+        selectedItemId: null,
+        items: [],
+      };
+
+      expect(coerceWorkspace({ frames: [recent] })).toEqual({
+        selectedFrameId: "recent",
+        frames: [{ ...recent, title: "최근 사용 앱" }],
+      });
     });
 
     it("returns the default workspace when no recent frame remains", () => {
@@ -106,7 +133,7 @@ describe("workspace domain state", () => {
 
       expect(coerceWorkspace(saved)).toEqual({
         selectedFrameId: "recent",
-        frames: [recent],
+        frames: [{ ...recent, title: "최근 사용 앱" }],
       });
     });
 
@@ -122,7 +149,7 @@ describe("workspace domain state", () => {
 
       expect(coerceWorkspace({ frames: [recent] })).toEqual({
         selectedFrameId: "recent",
-        frames: [recent],
+        frames: [{ ...recent, title: "최근 사용 앱" }],
       });
     });
 
@@ -152,7 +179,7 @@ describe("workspace domain state", () => {
 
       expect(coerceWorkspace(saved)).toEqual({
         selectedFrameId: "recent",
-        frames: [recent],
+        frames: [{ ...recent, title: "최근 사용 앱" }],
       });
     });
 
@@ -236,7 +263,7 @@ describe("workspace domain state", () => {
       {
         id: "recent",
         kind: "recent",
-        title: "자주 쓰는 앱",
+        title: "최근 사용 앱",
         width: 1,
         selectedItemId: null,
         items: [],
@@ -262,7 +289,7 @@ describe("workspace domain state", () => {
   it("falls back when adding a work frame with a blank title", () => {
     const state = addWorkFrame(createDefaultWorkspace(), "   ");
 
-    expect(workFrames(state.frames)[0].title).toBe("작업문서");
+    expect(workFrames(state.frames)[0].title).toBe("워크스페이스");
   });
 
   it("renames only work frames and ignores blank names", () => {
@@ -273,7 +300,7 @@ describe("workspace domain state", () => {
     const blankIgnored = renameFrame(renamed, workFrameId, " ");
     const recentIgnored = renameFrame(blankIgnored, "recent", "Changed");
 
-    expect(recentIgnored.frames[0].title).toBe("자주 쓰는 앱");
+    expect(recentIgnored.frames[0].title).toBe("최근 사용 앱");
     expect(recentIgnored.frames.find((frame) => frame.id === workFrameId)?.title).toBe(
       "Updated",
     );
@@ -336,6 +363,21 @@ describe("workspace domain state", () => {
     ]);
   });
 
+  it("sets a work frame layout row without affecting the recent frame", () => {
+    const state = addWorkFrame(createDefaultWorkspace(), "Docs");
+    const workFrameId = workFrames(state.frames)[0].id;
+
+    const movedDown = setFrameLayoutRow(state, workFrameId, 1);
+    const recentIgnored = setFrameLayoutRow(movedDown, "recent", 1);
+    const movedBackUp = setFrameLayoutRow(recentIgnored, workFrameId, 0);
+
+    expect(movedDown.frames.find((frame) => frame.id === workFrameId)?.layoutRow).toBe(1);
+    expect(recentIgnored.frames.find((frame) => frame.id === "recent")?.layoutRow).toBe(
+      undefined,
+    );
+    expect(movedBackUp.frames.find((frame) => frame.id === workFrameId)?.layoutRow).toBe(0);
+  });
+
   it("stores proportional frame widths by frame id", () => {
     const state = addWorkFrame(createDefaultWorkspace(), "Docs");
     const workFrameId = workFrames(state.frames)[0].id;
@@ -375,6 +417,136 @@ describe("workspace domain state", () => {
     expect(resized.frames[0]).toBe(recent);
   });
 
+  it("resizes visual row neighbors even when they are not adjacent in storage order", () => {
+    const state = {
+      selectedFrameId: "bottom-left",
+      frames: [
+        {
+          id: "recent",
+          kind: "recent" as const,
+          title: "최근 사용 앱",
+          width: 0.25,
+          selectedItemId: null,
+          items: [],
+        },
+        {
+          id: "bottom-left",
+          kind: "work" as const,
+          title: "Bottom left",
+          width: 0.35,
+          layoutRow: 1,
+          selectedItemId: null,
+          items: [],
+        },
+        {
+          id: "top",
+          kind: "work" as const,
+          title: "Top",
+          width: 0.25,
+          selectedItemId: null,
+          items: [],
+        },
+        {
+          id: "bottom-right",
+          kind: "work" as const,
+          title: "Bottom right",
+          width: 0.65,
+          layoutRow: 1,
+          selectedItemId: null,
+          items: [],
+        },
+      ],
+    };
+
+    const resized = resizeAdjacentFrames(state, "bottom-left", "bottom-right", 0.08);
+    const resizedBottomLeft = resized.frames.find((frame) => frame.id === "bottom-left");
+    const resizedBottomRight = resized.frames.find((frame) => frame.id === "bottom-right");
+
+    expect(resizedBottomLeft?.width).toBeCloseTo(0.43);
+    expect(resizedBottomRight?.width).toBeCloseTo(0.57);
+  });
+
+  it("resizes narrow frame pairs when three frames share each visual row", () => {
+    const narrowWidth = 1 / 6;
+    const state = {
+      selectedFrameId: "top-left",
+      frames: [
+        {
+          id: "recent",
+          kind: "recent" as const,
+          title: "최근 앱",
+          width: narrowWidth,
+          selectedItemId: null,
+          items: [],
+        },
+        {
+          id: "top-left",
+          kind: "work" as const,
+          title: "위 왼쪽",
+          width: narrowWidth,
+          selectedItemId: null,
+          items: [],
+        },
+        {
+          id: "top-right",
+          kind: "work" as const,
+          title: "위 오른쪽",
+          width: narrowWidth,
+          selectedItemId: null,
+          items: [],
+        },
+        {
+          id: "bottom-left",
+          kind: "work" as const,
+          title: "아래 왼쪽",
+          width: narrowWidth,
+          layoutRow: 1,
+          selectedItemId: null,
+          items: [],
+        },
+        {
+          id: "bottom-middle",
+          kind: "work" as const,
+          title: "아래 가운데",
+          width: narrowWidth,
+          layoutRow: 1,
+          selectedItemId: null,
+          items: [],
+        },
+        {
+          id: "bottom-right",
+          kind: "work" as const,
+          title: "아래 오른쪽",
+          width: narrowWidth,
+          layoutRow: 1,
+          selectedItemId: null,
+          items: [],
+        },
+      ],
+    };
+
+    const resizedTop = resizeAdjacentFrames(state, "top-left", "top-right", -0.04);
+    const resizedBottom = resizeAdjacentFrames(
+      state,
+      "bottom-left",
+      "bottom-middle",
+      -0.04,
+    );
+
+    expect(resizedTop.frames.find((frame) => frame.id === "top-left")?.width).toBeCloseTo(
+      narrowWidth - 0.04,
+    );
+    expect(resizedTop.frames.find((frame) => frame.id === "top-right")?.width).toBeCloseTo(
+      narrowWidth + 0.04,
+    );
+    expect(
+      resizedBottom.frames.find((frame) => frame.id === "bottom-left")?.width,
+    ).toBeCloseTo(narrowWidth - 0.04);
+    expect(
+      resizedBottom.frames.find((frame) => frame.id === "bottom-middle")?.width,
+    ).toBeCloseTo(narrowWidth + 0.04);
+  });
+
   it("enforces minimum widths when resizing adjacent frames", () => {
     const state = addWorkFrame(addWorkFrame(createDefaultWorkspace(), "First"), "Second");
     const [recent, firstWork, secondWork] = state.frames;
@@ -384,17 +556,17 @@ describe("workspace domain state", () => {
 
     expect(resizedLeft.frames.map((frame) => frame.width)).toEqual([
       recent.width,
-      0.18,
-      firstWork.width + secondWork.width - 0.18,
+      0.12,
+      firstWork.width + secondWork.width - 0.12,
     ]);
     expect(resizedRight.frames.map((frame) => frame.width)).toEqual([
       recent.width,
-      firstWork.width + secondWork.width - 0.18,
-      0.18,
+      firstWork.width + secondWork.width - 0.12,
+      0.12,
     ]);
   });
 
-  it("does not resize missing or non-adjacent frame pairs", () => {
+  it("does not resize missing or non-neighbor frame pairs", () => {
     const state = addWorkFrame(addWorkFrame(createDefaultWorkspace(), "First"), "Second");
     const [recent, firstWork, secondWork] = state.frames;
 
@@ -533,6 +705,29 @@ describe("workspace domain state", () => {
       beta.id,
       gamma.id,
     ]);
+  });
+
+  it("moves a file from one work frame to another", () => {
+    const withFrames = addWorkFrame(addWorkFrame(createDefaultWorkspace(), "First"), "Second");
+    const [firstWork, secondWork] = workFrames(withFrames.frames);
+    const withFiles = addFilesToFrame(
+      addFilesToFrame(withFrames, firstWork.id, ["C:\\Apps\\Alpha.exe"]),
+      secondWork.id,
+      ["C:\\Apps\\Beta.exe"],
+    );
+    const alpha = workFrames(withFiles.frames)[0].items[0];
+
+    const moved = moveFileToFrame(withFiles, firstWork.id, alpha.id, secondWork.id);
+    const [firstAfterMove, secondAfterMove] = workFrames(moved.frames);
+
+    expect(firstAfterMove.items).toEqual([]);
+    expect(firstAfterMove.selectedItemId).toBeNull();
+    expect(secondAfterMove.items.map((item) => item.displayName)).toEqual([
+      "Beta.exe",
+      "Alpha.exe",
+    ]);
+    expect(secondAfterMove.selectedItemId).toBe(alpha.id);
+    expect(moved.selectedFrameId).toBe(secondWork.id);
   });
 
   it("does not move files within the recent frame", () => {

@@ -3,6 +3,7 @@ use std::fs;
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use tauri::Manager;
 
 const SETTINGS_FILE: &str = "settings.json";
@@ -27,6 +28,144 @@ pub fn open_path(path: String) -> Result<(), String> {
     }
 
     open::that_detached(path).map_err(|error| format!("Failed to open path: {error}"))
+}
+
+#[tauri::command]
+pub fn open_terminal_at_path(path: String) -> Result<(), String> {
+    let directory = directory_for_path(&path)?;
+    open_terminal_in_directory(&directory)
+}
+
+#[tauri::command]
+pub fn open_powershell_at_path(path: String) -> Result<(), String> {
+    let directory = directory_for_path(&path)?;
+    open_powershell_in_directory(&directory)
+}
+
+#[tauri::command]
+pub fn open_explorer_at_path(path: String) -> Result<(), String> {
+    let path = requested_path(&path)?;
+    open_explorer_for_path(&path)
+}
+
+#[tauri::command]
+pub fn send_to_tray(window: tauri::Window) -> Result<(), String> {
+    window
+        .hide()
+        .map_err(|error| format!("Failed to hide window: {error}"))
+}
+
+fn requested_path(path: &str) -> Result<PathBuf, String> {
+    let path = path.trim();
+    if path.is_empty() {
+        return Err("Path is empty.".to_string());
+    }
+
+    Ok(PathBuf::from(path))
+}
+
+fn directory_for_path(path: &str) -> Result<PathBuf, String> {
+    let path = requested_path(path)?;
+    if path.is_dir() {
+        return Ok(path);
+    }
+
+    path.parent()
+        .map(Path::to_path_buf)
+        .ok_or_else(|| "Path does not have a parent directory.".to_string())
+}
+
+#[cfg(windows)]
+fn open_terminal_in_directory(directory: &Path) -> Result<(), String> {
+    Command::new("cmd")
+        .args(terminal_command_args(directory))
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| format!("Failed to open terminal: {error}"))
+}
+
+#[cfg(windows)]
+fn terminal_command_args(directory: &Path) -> Vec<String> {
+    vec![
+        "/C".to_string(),
+        "start".to_string(),
+        "".to_string(),
+        "cmd".to_string(),
+        "/K".to_string(),
+        "cd".to_string(),
+        "/d".to_string(),
+        directory.display().to_string(),
+    ]
+}
+
+#[cfg(windows)]
+fn open_powershell_in_directory(directory: &Path) -> Result<(), String> {
+    Command::new("cmd")
+        .args(powershell_command_args(directory))
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| format!("Failed to open PowerShell: {error}"))
+}
+
+#[cfg(windows)]
+fn powershell_command_args(directory: &Path) -> Vec<String> {
+    vec![
+        "/C".to_string(),
+        "start".to_string(),
+        "".to_string(),
+        "powershell".to_string(),
+        "-NoExit".to_string(),
+        "-Command".to_string(),
+        format!(
+            "Set-Location -LiteralPath '{}'",
+            escape_powershell_literal(directory)
+        ),
+    ]
+}
+
+fn escape_powershell_literal(path: &Path) -> String {
+    path.display().to_string().replace('\'', "''")
+}
+
+#[cfg(not(windows))]
+fn open_terminal_in_directory(directory: &Path) -> Result<(), String> {
+    open::that_detached(directory).map_err(|error| format!("Failed to open terminal: {error}"))
+}
+
+#[cfg(not(windows))]
+fn open_powershell_in_directory(directory: &Path) -> Result<(), String> {
+    open::that_detached(directory).map_err(|error| format!("Failed to open PowerShell: {error}"))
+}
+
+#[cfg(windows)]
+fn open_explorer_for_path(path: &Path) -> Result<(), String> {
+    Command::new("explorer.exe")
+        .args(explorer_command_args(path))
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| format!("Failed to open explorer: {error}"))
+}
+
+#[cfg(windows)]
+fn explorer_command_args(path: &Path) -> Vec<String> {
+    if path.is_dir() {
+        return vec![path.display().to_string()];
+    }
+
+    vec![format!("/select,{}", path.display())]
+}
+
+#[cfg(not(windows))]
+fn open_explorer_for_path(path: &Path) -> Result<(), String> {
+    let target = if path.is_dir() {
+        path.to_path_buf()
+    } else {
+        path.parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| path.to_path_buf())
+    };
+
+    open::that_detached(target).map_err(|error| format!("Failed to open explorer: {error}"))
 }
 
 fn load_settings_from_path(path: &Path) -> Result<Option<Value>, String> {
@@ -187,6 +326,91 @@ mod tests {
             path.file_name().and_then(|name| name.to_str()),
             Some("settings.json")
         );
+    }
+
+    #[test]
+    fn directory_for_path_rejects_blank_paths() {
+        assert_eq!(
+            directory_for_path("   ").expect_err("blank path should fail"),
+            "Path is empty."
+        );
+    }
+
+    #[test]
+    fn directory_for_path_uses_directory_itself() {
+        let dir = temp_settings_dir("terminal-dir");
+        fs::create_dir_all(&dir).expect("temp dir should be created");
+
+        assert_eq!(
+            directory_for_path(dir.to_string_lossy().as_ref())
+                .expect("directory should be accepted"),
+            dir.clone()
+        );
+        remove_temp_dir(dir);
+    }
+
+    #[test]
+    fn directory_for_path_uses_file_parent() {
+        let dir = temp_settings_dir("terminal-file");
+        let file = dir.join("Alpha.exe");
+        fs::create_dir_all(&dir).expect("temp dir should be created");
+        fs::write(&file, "").expect("file should be written");
+
+        assert_eq!(
+            directory_for_path(file.to_string_lossy().as_ref())
+                .expect("file parent should be accepted"),
+            dir.clone()
+        );
+        remove_temp_dir(dir);
+    }
+
+    #[test]
+    fn powershell_literal_escapes_single_quotes() {
+        assert_eq!(
+            escape_powershell_literal(Path::new("C:\\Users\\O'Neil\\Apps")),
+            "C:\\Users\\O''Neil\\Apps"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn terminal_command_starts_cmd_in_directory() {
+        let args = terminal_command_args(Path::new("C:\\Apps"));
+
+        assert_eq!(args[0], "/C");
+        assert_eq!(args[1], "start");
+        assert_eq!(args[3], "cmd");
+        assert_eq!(args[4], "/K");
+        assert_eq!(args[5], "cd");
+        assert_eq!(args[6], "/d");
+        assert_eq!(args[7], "C:\\Apps");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn powershell_command_starts_powershell_in_directory() {
+        let args = powershell_command_args(Path::new("C:\\Apps"));
+
+        assert_eq!(args[0], "/C");
+        assert_eq!(args[1], "start");
+        assert_eq!(args[3], "powershell");
+        assert_eq!(args[6], "Set-Location -LiteralPath 'C:\\Apps'");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn explorer_command_selects_files_and_opens_directories() {
+        let dir = temp_settings_dir("explorer");
+        let file = dir.join("Alpha.exe");
+        fs::create_dir_all(&dir).expect("temp dir should be created");
+        fs::write(&file, "").expect("file should be written");
+
+        assert_eq!(
+            explorer_command_args(&file),
+            vec![format!("/select,{}", file.display())]
+        );
+        assert_eq!(explorer_command_args(&dir), vec![dir.display().to_string()]);
+        remove_temp_dir(dir);
     }
 
     #[test]
