@@ -553,6 +553,26 @@ describe("App", () => {
     expect(alphaMain.querySelector(".file-row__motion-echo")).toBeNull();
   });
 
+  it("selects a file as soon as a work frame file row is pressed", async () => {
+    tauriApiMocks.loadWorkspace.mockResolvedValue(workspaceWithThreeFiles());
+
+    render(<App />);
+
+    const alphaRow = (await screen.findByText("Alpha.exe")).closest<HTMLElement>(
+      "[data-file-id]",
+    );
+    if (!alphaRow) throw new Error("Alpha file row missing");
+
+    fireEvent.pointerDown(alphaRow, { pointerId: 11, button: 0, clientX: 24, clientY: 24 });
+
+    await waitFor(() => {
+      expect(alphaRow.classList.contains("file-row--selected")).toBe(true);
+      expect((screen.getByRole("button", { name: "삭제" }) as HTMLButtonElement).disabled).toBe(
+        false,
+      );
+    });
+  });
+
   it("opens a file on double-click when the file body is not dragged", async () => {
     tauriApiMocks.loadWorkspace.mockResolvedValue(workspaceWithThreeFiles());
     const user = userEvent.setup();

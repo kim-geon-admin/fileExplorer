@@ -228,6 +228,8 @@ export function ShortcutFrame({
     if (isRecentFrame) return;
     if (event.button !== 0) return;
 
+    onSelectFrame(frame.id);
+    onSelectFile(frame.id, item.id);
     event.stopPropagation();
     event.currentTarget.setPointerCapture?.(event.pointerId);
     fileDrag.current = {
